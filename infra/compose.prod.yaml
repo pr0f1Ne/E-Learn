@@ -1,0 +1,112 @@
+name: learnflow-prod
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: learnflow
+      POSTGRES_USER: learnflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeThisInProduction!}
+    ports: ['${POSTGRES_PORT:-15432}:5432']
+    volumes: ['postgres-data:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U learnflow -d learnflow']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8.2.2-alpine
+    restart: always
+    command: ['redis-server', '--appendonly', 'yes']
+    ports: ['${REDIS_PORT:-16379}:6379']
+    volumes: ['redis-data:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+    restart: always
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-learnflow-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ChangeThisPasswordProd!}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${WEB_ORIGIN:-http://localhost}
+    ports:
+      - '${MINIO_API_PORT:-19000}:9000'
+      - '${MINIO_CONSOLE_PORT:-19001}:9001'
+    volumes: ['minio-data:/data']
+    healthcheck:
+      test: ['CMD', 'minio', '--version']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  clamav:
+    image: clamav/clamav:stable
+    restart: always
+    ports: ['${CLAMAV_PORT:-3310}:3310']
+    volumes: ['clamav-data:/var/lib/clamav']
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.api
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://learnflow:${POSTGRES_PASSWORD:-ChangeThisInProduction!}@postgres:5432/learnflow?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_BUCKET: learnflow-private
+      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-learnflow-admin}
+      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-ChangeThisPasswordProd!}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost}
+      SESSION_COOKIE_SECRET: ${SESSION_COOKIE_SECRET:-session-secret-change-in-prod-very-long}
+    ports: ['3000:3000']
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.worker
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://learnflow:${POSTGRES_PASSWORD:-ChangeThisInProduction!}@postgres:5432/learnflow?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_BUCKET: learnflow-private
+      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-learnflow-admin}
+      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-ChangeThisPasswordProd!}
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+    restart: always
+    ports: ['80:80']
+    depends_on:
+      - api
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  clamav-data:
+

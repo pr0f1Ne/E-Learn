@@ -1,0 +1,59 @@
+name: learnflow
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_DB: learnflow
+      POSTGRES_USER: learnflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    ports: ['${POSTGRES_PORT:-15432}:5432']
+    volumes: ['postgres-data:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U learnflow -d learnflow']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8.2.2-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    ports: ['${REDIS_PORT:-16379}:6379']
+    volumes: ['redis-data:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    # Upstream stopped publishing public images; this image is rebuilt from the
+    # official MinIO source release for local development only.
+    image: coollabsio/minio@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-learnflow-local}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-local-dev-secret}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${WEB_ORIGIN:-http://localhost:5173}
+    ports:
+      - '${MINIO_API_PORT:-19000}:9000'
+      - '${MINIO_CONSOLE_PORT:-19001}:9001'
+    volumes: ['minio-data:/data']
+    healthcheck:
+      # The source-built minimal image has no curl; S3 readiness is verified by
+      # `pnpm storage:init` and the API HeadBucket readiness probe.
+      test: ['CMD', 'minio', '--version']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  clamav:
+    image: clamav/clamav:stable
+    ports: ['${CLAMAV_PORT:-3310}:3310']
+    volumes: ['clamav-data:/var/lib/clamav']
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  clamav-data:

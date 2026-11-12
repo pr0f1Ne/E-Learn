@@ -1,0 +1,38 @@
+{
+  "name": "learnflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24.15.0 <25",
+    "pnpm": ">=11 <12"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @learnflow/api --filter @learnflow/web --filter @learnflow/worker dev",
+    "build": "pnpm --filter @learnflow/contracts build && pnpm --filter @learnflow/db build && pnpm --filter @learnflow/api build && pnpm --filter @learnflow/web build && pnpm --filter @learnflow/worker build",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "pnpm --filter @learnflow/contracts build && pnpm --filter @learnflow/db build && pnpm -r --if-present typecheck",
+    "test": "vitest run",
+    "test:integration": "pnpm --filter @learnflow/contracts build && pnpm --filter @learnflow/db build && vitest run --config vitest.integration.config.ts",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "db:generate": "pnpm --filter @learnflow/db db:generate",
+    "db:migrate": "pnpm --filter @learnflow/db db:migrate",
+    "db:seed": "pnpm --filter @learnflow/db db:seed",
+    "storage:init": "pnpm --filter @learnflow/api storage:init",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/express": "5.0.5",
+    "@types/node": "24.10.1",
+    "eslint": "10.13.0",
+    "eslint-config-prettier": "10.1.8",
+    "globals": "17.13.0",
+    "prettier": "3.9.10",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.2",
+    "vitest": "5.0.5"
+  }
+}

@@ -1,0 +1,101 @@
+import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { createPrismaClient } from '@learnflow/db';
+import { ClamAvScanner } from './clamav-scanner.js';
+import { validateMedia } from './media-validation.js';
+
+const limits = { VIDEO: 500 * 1024 * 1024, PDF: 50 * 1024 * 1024 } as const;
+
+export function createMediaProcessor(config: {
+  databaseUrl: string;
+  bucket: string;
+  endpoint: string;
+  region: string;
+  forcePathStyle: boolean;
+  accessKeyId: string;
+  secretAccessKey: string;
+  clamAvHost: string;
+  clamAvPort: number;
+}) {
+  const database = createPrismaClient(config.databaseUrl);
+  const storage = new S3Client({
+    endpoint: config.endpoint,
+    region: config.region,
+    forcePathStyle: config.forcePathStyle,
+    credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+  });
+
+  async function validate(assetId: string, eventId: string): Promise<void> {
+    const asset = await database.mediaAsset.findFirst({ where: { id: assetId, status: 'PROCESSING' } });
+    if (!asset) return;
+    try {
+      const response = await storage.send(
+        new GetObjectCommand({ Bucket: config.bucket, Key: asset.objectKey }),
+      );
+      if (!response.Body) throw new Error('Storage returned an empty body');
+      const result = await validateMedia(
+        response.Body as unknown as AsyncIterable<Uint8Array>,
+        {
+          kind: asset.kind,
+          mimeType: asset.mimeType,
+          sizeBytes: Number(asset.sizeBytes),
+          maxBytes: limits[asset.kind],
+        },
+        new ClamAvScanner(config.clamAvHost, config.clamAvPort),
+      );
+      await database.mediaAsset.updateMany({
+        where: { id: asset.id, status: 'PROCESSING' },
+        data: { status: 'READY', checksum: result.checksum },
+      });
+    } catch (error) {
+      await database.mediaAsset.updateMany({
+        where: { id: asset.id, status: 'PROCESSING' },
+        data: { status: 'FAILED' },
+      });
+      throw error;
+    } finally {
+      await database.outboxEvent.updateMany({
+        where: { id: eventId, processedAt: null },
+        data: { processedAt: new Date() },
+      });
+    }
+  }
+
+  async function dispatch(queue: {
+    add: (
+      name: string,
+      data: unknown,
+      options: { jobId: string; attempts: number; backoff: { type: 'fixed'; delay: number } },
+    ) => Promise<unknown>;
+  }) {
+    const events = await database.outboxEvent.findMany({
+      where: { type: 'MEDIA_VALIDATE', publishedAt: null },
+      orderBy: { occurredAt: 'asc' },
+      take: 20,
+    });
+    for (const event of events) {
+      const payload = event.payload as { assetId?: string };
+      if (!payload.assetId) {
+        await database.outboxEvent.update({ where: { id: event.id }, data: { processedAt: new Date() } });
+        continue;
+      }
+      await queue.add(
+        'validate-media',
+        { assetId: payload.assetId, eventId: event.id },
+        { jobId: event.id, attempts: 5, backoff: { type: 'fixed', delay: 5_000 } },
+      );
+      await database.outboxEvent.updateMany({
+        where: { id: event.id, publishedAt: null },
+        data: { publishedAt: new Date() },
+      });
+    }
+  }
+
+  return {
+    validate,
+    dispatch,
+    close: async () => {
+      storage.destroy();
+      await database.$disconnect();
+    },
+  };
+}

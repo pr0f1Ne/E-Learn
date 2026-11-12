@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+packages/db/src/generated
+AGENTS.md
+docs/01_SDLC.md
+docs/02_TEST_AND_DEMO.md
+docs/03_CODEX_PROMPTS.md

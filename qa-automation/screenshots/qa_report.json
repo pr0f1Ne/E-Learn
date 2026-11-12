@@ -1,0 +1,74 @@
+[
+  {
+    "viewport": "desktop",
+    "step": "Landing Page",
+    "status": "PASS"
+  },
+  {
+    "viewport": "desktop",
+    "step": "Catalog (Guest)",
+    "status": "PASS"
+  },
+  {
+    "viewport": "desktop",
+    "step": "Instructor Dashboard",
+    "status": "PASS"
+  },
+  {
+    "viewport": "desktop",
+    "step": "Instructor Courses",
+    "status": "PASS"
+  },
+  {
+    "viewport": "desktop",
+    "step": "Course Creation",
+    "status": "PASS"
+  },
+  {
+    "viewport": "desktop",
+    "step": "Student Dashboard",
+    "status": "PASS"
+  },
+  {
+    "viewport": "desktop",
+    "step": "My Learning",
+    "status": "PASS"
+  },
+  {
+    "viewport": "desktop",
+    "step": "Student Catalog Exploration",
+    "status": "PASS"
+  },
+  {
+    "viewport": "tablet",
+    "step": "Landing Page",
+    "status": "PASS"
+  },
+  {
+    "viewport": "tablet",
+    "step": "Catalog (Guest)",
+    "status": "PASS"
+  },
+  {
+    "viewport": "tablet",
+    "step": "Step Failure",
+    "status": "FAIL",
+    "error": "Waiting for selector `#email` failed"
+  },
+  {
+    "viewport": "mobile",
+    "step": "Landing Page",
+    "status": "PASS"
+  },
+  {
+    "viewport": "mobile",
+    "step": "Catalog (Guest)",
+    "status": "PASS"
+  },
+  {
+    "viewport": "mobile",
+    "step": "Step Failure",
+    "status": "FAIL",
+    "error": "Waiting for selector `#email` failed"
+  }
+]

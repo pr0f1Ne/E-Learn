@@ -1,0 +1,29 @@
+FROM node:24-alpine AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable && corepack prepare pnpm@11.25.0 --activate
+
+FROM base AS builder
+WORKDIR /app
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json eslint.config.mjs ./
+COPY packages/contracts/package.json ./packages/contracts/
+COPY packages/db/package.json ./packages/db/
+COPY apps/worker/package.json ./apps/worker/
+
+RUN pnpm install --frozen-lockfile
+
+COPY packages/contracts ./packages/contracts
+COPY packages/db ./packages/db
+COPY apps/worker ./apps/worker
+
+RUN pnpm --filter @learnflow/contracts build
+RUN pnpm --filter @learnflow/db build
+RUN pnpm --filter @learnflow/worker build
+
+FROM base AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app /app
+
+CMD ["node", "apps/worker/dist/main.js"]
+

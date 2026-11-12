@@ -1,0 +1,458 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  SUSPENDED
+}
+
+enum LessonType {
+  VIDEO
+  PDF
+  QUIZ
+  ASSIGNMENT
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum MediaStatus {
+  QUARANTINED
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum MediaKind {
+  VIDEO
+  PDF
+}
+
+enum QuizAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+}
+
+enum AnnouncementCategory {
+  HOC_VU
+  LICH_THI
+  DANG_KY_HOC
+  THONG_BAO_CHUNG
+}
+
+model User {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  email                 String                 @unique @db.VarChar(320)
+  passwordHash          String                 @map("password_hash")
+  role                  UserRole               @default(STUDENT)
+  status                UserStatus             @default(ACTIVE)
+  studentCode           String?                @unique @map("student_code") @db.VarChar(32)
+  fullName              String                 @default("") @map("full_name") @db.VarChar(160)
+  cohort                String?                @db.VarChar(80)
+  department            String?                @db.VarChar(160)
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+  sessions              Session[]
+  courses               Course[]               @relation("CourseOwner")
+  enrollments           Enrollment[]
+  auditLogs             AuditLog[]             @relation("AuditActor")
+  mediaAssets           MediaAsset[]
+  quizAttempts          QuizAttempt[]
+  assignmentSubmissions AssignmentSubmission[]
+  notifications         Notification[]
+  announcements         AcademicAnnouncement[]
+
+  @@map("users")
+}
+
+model Semester {
+  id               String    @id @default(uuid()) @db.Uuid
+  code             String    @unique @db.VarChar(32)
+  name             String    @db.VarChar(160)
+  isCurrent        Boolean   @default(false) @map("is_current")
+  registrationOpen Boolean   @default(true) @map("registration_open")
+  startDate        DateTime? @map("start_date") @db.Timestamptz
+  endDate          DateTime? @map("end_date") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  courses          Course[]
+
+  @@index([isCurrent])
+  @@map("semesters")
+}
+
+model Session {
+  idHash    String    @id @map("id_hash") @db.VarChar(64)
+  userId    String    @map("user_id") @db.Uuid
+  csrfHash  String    @map("csrf_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Course {
+  id               String         @id @default(uuid()) @db.Uuid
+  slug             String         @unique @db.VarChar(160)
+  title            String         @db.VarChar(240)
+  description      String         @default("")
+  courseCode       String         @default("GEN1001_1") @map("course_code") @db.VarChar(40)
+  credits          Int            @default(3)
+  maxStudents      Int            @default(60) @map("max_students")
+  dayOfWeek        Int?           @map("day_of_week")
+  startPeriod      Int?           @map("start_period")
+  endPeriod        Int?           @map("end_period")
+  room             String?        @db.VarChar(60)
+  semesterId       String?        @map("semester_id") @db.Uuid
+  ownerId          String         @map("owner_id") @db.Uuid
+  status           CourseStatus   @default(DRAFT)
+  structureVersion Int            @default(1) @map("structure_version")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  owner            User           @relation("CourseOwner", fields: [ownerId], references: [id])
+  semester         Semester?      @relation(fields: [semesterId], references: [id], onDelete: SetNull)
+  modules          CourseModule[]
+  enrollments      Enrollment[]
+  mediaAssets      MediaAsset[]
+
+  @@index([status, createdAt])
+  @@index([ownerId, status])
+  @@index([semesterId, status])
+  @@map("courses")
+}
+
+model CourseModule {
+  id        String   @id @default(uuid()) @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  title     String   @db.VarChar(240)
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons   Lesson[]
+
+  @@unique([courseId, position])
+  @@map("course_modules")
+}
+
+model Lesson {
+  id              String          @id @default(uuid()) @db.Uuid
+  moduleId        String          @map("module_id") @db.Uuid
+  title           String          @db.VarChar(240)
+  type            LessonType
+  position        Int
+  required        Boolean         @default(true)
+  activeVersionId String?         @unique @map("active_version_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  module          CourseModule    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  versions        LessonVersion[] @relation("LessonVersions")
+  activeVersion   LessonVersion?  @relation("ActiveLessonVersion", fields: [activeVersionId], references: [id])
+  progress        LessonProgress[]
+  progressEvents  ProgressEvent[]
+  quiz            Quiz?
+  assignment      Assignment?
+
+  @@unique([moduleId, position])
+  @@map("lessons")
+}
+
+model LessonVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  lessonId    String   @map("lesson_id") @db.Uuid
+  version     Int
+  content     Json     @default("{}")
+  durationSec Int?     @map("duration_sec")
+  mediaAssetId String? @map("media_asset_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  lesson      Lesson   @relation("LessonVersions", fields: [lessonId], references: [id], onDelete: Cascade)
+  activeFor   Lesson?  @relation("ActiveLessonVersion")
+  mediaAsset  MediaAsset? @relation(fields: [mediaAssetId], references: [id])
+
+  @@unique([lessonId, version])
+  @@map("lesson_versions")
+}
+
+model MediaAsset {
+  id          String      @id @default(uuid()) @db.Uuid
+  ownerId     String      @map("owner_id") @db.Uuid
+  courseId    String      @map("course_id") @db.Uuid
+  objectKey   String      @unique @map("object_key") @db.VarChar(512)
+  kind        MediaKind
+  status      MediaStatus @default(QUARANTINED)
+  sizeBytes   BigInt      @map("size_bytes")
+  mimeType    String      @map("mime_type") @db.VarChar(100)
+  checksum    String?     @db.VarChar(64)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  owner       User        @relation(fields: [ownerId], references: [id])
+  course      Course      @relation(fields: [courseId], references: [id])
+  versions    LessonVersion[]
+  assignmentSubmissions AssignmentSubmission[]
+
+  @@index([courseId, status])
+  @@map("media_assets")
+}
+
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  type        String    @db.VarChar(120)
+  aggregateId String    @map("aggregate_id") @db.Uuid
+  payload     Json      @default("{}")
+  occurredAt  DateTime  @default(now()) @map("occurred_at") @db.Timestamptz
+  publishedAt DateTime? @map("published_at") @db.Timestamptz
+  processedAt DateTime? @map("processed_at") @db.Timestamptz
+
+  @@index([publishedAt, occurredAt])
+  @@index([type, processedAt])
+  @@map("outbox_events")
+}
+
+model Enrollment {
+  id                String           @id @default(uuid()) @db.Uuid
+  userId            String           @map("user_id") @db.Uuid
+  courseId          String           @map("course_id") @db.Uuid
+  status            EnrollmentStatus @default(ACTIVE)
+  structureVersion  Int              @map("structure_version")
+  requiredLessonIds Json             @map("required_lesson_ids")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  user              User             @relation(fields: [userId], references: [id])
+  course            Course           @relation(fields: [courseId], references: [id])
+  progress          LessonProgress[]
+  progressEvents    ProgressEvent[]
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+  @@index([userId, status])
+  @@map("enrollments")
+}
+
+model LessonProgress {
+  id             String     @id @default(uuid()) @db.Uuid
+  enrollmentId   String     @map("enrollment_id") @db.Uuid
+  lessonId       String     @map("lesson_id") @db.Uuid
+  watchedRanges  Json       @default("[]") @map("watched_ranges")
+  resumePosition Int        @default(0) @map("resume_position")
+  lastSeq        Int        @default(0) @map("last_seq")
+  lastMediaAt    DateTime? @map("last_media_at") @db.Timestamptz
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  enrollment     Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson         Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+  @@index([enrollmentId, completedAt])
+  @@map("lesson_progress")
+}
+
+model ProgressEvent {
+  id           String     @id @default(uuid()) @db.Uuid
+  eventId      String     @unique @map("event_id") @db.Uuid
+  enrollmentId String     @map("enrollment_id") @db.Uuid
+  lessonId     String     @map("lesson_id") @db.Uuid
+  seq          Int
+  payload      Json       @default("{}")
+  receivedAt   DateTime   @default(now()) @map("received_at") @db.Timestamptz
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson       Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([enrollmentId, lessonId, seq])
+  @@map("progress_events")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String?  @map("actor_id") @db.Uuid
+  action       String   @db.VarChar(120)
+  resourceType String   @map("resource_type") @db.VarChar(120)
+  resourceId   String   @map("resource_id") @db.VarChar(160)
+  requestId    String   @map("request_id") @db.VarChar(128)
+  metadata     Json     @default("{}")
+  occurredAt   DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+  actor        User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, occurredAt])
+  @@index([resourceType, resourceId, occurredAt])
+  @@map("audit_logs")
+}
+
+model Quiz {
+  id              String         @id @default(uuid()) @db.Uuid
+  lessonId        String         @unique @map("lesson_id") @db.Uuid
+  durationMinutes Int            @default(15) @map("duration_minutes")
+  maxAttempts     Int            @default(3) @map("max_attempts")
+  passScore       Int            @default(80) @map("pass_score")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  lesson          Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  questions       QuizQuestion[]
+  attempts        QuizAttempt[]
+
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id          String         @id @default(uuid()) @db.Uuid
+  quizId      String         @map("quiz_id") @db.Uuid
+  prompt      String         @db.VarChar(1000)
+  position    Int
+  points      Int            @default(10)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  quiz        Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  options     QuizOption[]
+  answers     QuizAttemptAnswer[]
+
+  @@unique([quizId, position])
+  @@map("quiz_questions")
+}
+
+model QuizOption {
+  id         String              @id @default(uuid()) @db.Uuid
+  questionId String              @map("question_id") @db.Uuid
+  content    String              @db.VarChar(500)
+  isCorrect  Boolean             @default(false) @map("is_correct")
+  position   Int
+  question   QuizQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answers    QuizAttemptAnswer[]
+
+  @@unique([questionId, position])
+  @@map("quiz_options")
+}
+
+model QuizAttempt {
+  id          String            @id @default(uuid()) @db.Uuid
+  quizId      String            @map("quiz_id") @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  attemptNo   Int               @map("attempt_no")
+  status      QuizAttemptStatus @default(IN_PROGRESS)
+  score       Int?
+  passed      Boolean           @default(false)
+  startedAt   DateTime          @default(now()) @map("started_at") @db.Timestamptz
+  deadlineAt  DateTime          @map("deadline_at") @db.Timestamptz
+  submittedAt DateTime?         @map("submitted_at") @db.Timestamptz
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  quiz        Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers     QuizAttemptAnswer[]
+
+  @@unique([quizId, userId, attemptNo])
+  @@index([userId, quizId])
+  @@map("quiz_attempts")
+}
+
+model QuizAttemptAnswer {
+  id         String       @id @default(uuid()) @db.Uuid
+  attemptId  String       @map("attempt_id") @db.Uuid
+  questionId String       @map("question_id") @db.Uuid
+  optionId   String       @map("option_id") @db.Uuid
+  savedAt    DateTime     @default(now()) @map("saved_at") @db.Timestamptz
+  attempt    QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question   QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  option     QuizOption   @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@map("quiz_attempt_answers")
+}
+
+model Assignment {
+  id          String                 @id @default(uuid()) @db.Uuid
+  lessonId    String                 @unique @map("lesson_id") @db.Uuid
+  description String                 @db.Text
+  dueDate     DateTime?              @map("due_date") @db.Timestamptz
+  maxScore    Int                    @default(100) @map("max_score")
+  passScore   Int                    @default(50) @map("pass_score")
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+  lesson      Lesson                 @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  submissions AssignmentSubmission[]
+
+  @@map("assignments")
+}
+
+model AssignmentSubmission {
+  id           String      @id @default(uuid()) @db.Uuid
+  assignmentId String      @map("assignment_id") @db.Uuid
+  userId       String      @map("user_id") @db.Uuid
+  revision     Int         @default(1)
+  mediaAssetId String?     @map("media_asset_id") @db.Uuid
+  comment      String      @default("") @db.VarChar(2000)
+  score        Int?
+  feedback     String?     @db.VarChar(2000)
+  gradedAt     DateTime?   @map("graded_at") @db.Timestamptz
+  graderId     String?     @map("grader_id") @db.Uuid
+  submittedAt  DateTime    @default(now()) @map("submitted_at") @db.Timestamptz
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  assignment   Assignment  @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaAsset   MediaAsset? @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
+
+  @@unique([assignmentId, userId, revision])
+  @@index([userId, assignmentId])
+  @@index([assignmentId, submittedAt])
+  @@map("assignment_submissions")
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String   @db.VarChar(240)
+  content   String   @db.Text
+  type      String   @db.VarChar(60)
+  link      String?  @db.VarChar(512)
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+  @@map("notifications")
+}
+
+model AcademicAnnouncement {
+  id          String               @id @default(uuid()) @db.Uuid
+  title       String               @db.VarChar(240)
+  summary     String               @default("") @db.VarChar(500)
+  content     String               @db.Text
+  category    AnnouncementCategory @default(THONG_BAO_CHUNG)
+  pinned      Boolean              @default(false)
+  publishedAt DateTime             @default(now()) @map("published_at") @db.Timestamptz
+  authorId    String?              @map("author_id") @db.Uuid
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  author      User?                @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([pinned, publishedAt])
+  @@index([category, publishedAt])
+  @@map("academic_announcements")
+}

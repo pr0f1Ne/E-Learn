@@ -1,0 +1,125 @@
+[
+  {
+    "viewport": "desktop",
+    "results": [
+      {
+        "step": "Trang chủ (Landing)",
+        "status": "PASS"
+      },
+      {
+        "step": "Catalog Khách vãng lai",
+        "status": "PASS"
+      },
+      {
+        "step": "Đăng nhập & Dashboard Giảng viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Quản lý khóa học Giảng viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Tạo bản nháp khóa học",
+        "status": "PASS"
+      },
+      {
+        "step": "Đăng nhập & Dashboard Học viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Không gian Việc học (My Learning)",
+        "status": "PASS"
+      },
+      {
+        "step": "Khám phá Catalog (Học viên)",
+        "status": "PASS"
+      },
+      {
+        "step": "Chi tiết khóa học (Student)",
+        "status": "PASS"
+      }
+    ]
+  },
+  {
+    "viewport": "tablet",
+    "results": [
+      {
+        "step": "Trang chủ (Landing)",
+        "status": "PASS"
+      },
+      {
+        "step": "Catalog Khách vãng lai",
+        "status": "PASS"
+      },
+      {
+        "step": "Đăng nhập & Dashboard Giảng viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Quản lý khóa học Giảng viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Tạo bản nháp khóa học",
+        "status": "PASS"
+      },
+      {
+        "step": "Đăng nhập & Dashboard Học viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Không gian Việc học (My Learning)",
+        "status": "PASS"
+      },
+      {
+        "step": "Khám phá Catalog (Học viên)",
+        "status": "PASS"
+      },
+      {
+        "step": "Chi tiết khóa học (Student)",
+        "status": "PASS"
+      }
+    ]
+  },
+  {
+    "viewport": "mobile",
+    "results": [
+      {
+        "step": "Trang chủ (Landing)",
+        "status": "PASS"
+      },
+      {
+        "step": "Catalog Khách vãng lai",
+        "status": "PASS"
+      },
+      {
+        "step": "Đăng nhập & Dashboard Giảng viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Quản lý khóa học Giảng viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Tạo bản nháp khóa học",
+        "status": "PASS"
+      },
+      {
+        "step": "Đăng nhập & Dashboard Học viên",
+        "status": "PASS"
+      },
+      {
+        "step": "Không gian Việc học (My Learning)",
+        "status": "PASS"
+      },
+      {
+        "step": "Khám phá Catalog (Học viên)",
+        "status": "PASS"
+      },
+      {
+        "step": "Chi tiết khóa học (Student)",
+        "status": "PASS"
+      }
+    ]
+  }
+]
