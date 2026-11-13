@@ -1,7 +1,7 @@
 # TÀI LIỆU THIẾT KẾ HỆ THỐNG (SOFTWARE DESIGN DOCUMENT - SDD)
 ## DỰ ÁN: LEARNFLOW — HỆ THỐNG QUẢN LÝ HỌC TẬP & CỔNG THÔNG TIN ĐÀO TẠO ĐẠI HỌC TÍN CHỈ (UNIVERSITY PORTAL & LMS)
 
-> **Phiên bản:** 2.0 (Production & University Portal Edition)  
+> **Phiên bản:** 2.1 (Production & University Portal Edition — Kèm Hình ảnh Thiết kế & Minh họa Chức năng)  
 > **Ngày cập nhật:** 13/11/2026  
 > **Kiến trúc:** Full-stack TypeScript Modular Monorepo (`React 19 + Vite`, `NestJS 11`, `Prisma + PostgreSQL 17`, `Redis 8`, `MinIO S3`, `ClamAV Antivirus`, `Background Worker`)
 
@@ -12,10 +12,11 @@
 2. [Đặc tả Yêu cầu Hệ thống (SRS Summary)](#2-đặc-tả-yêu-cầu-hệ-thống-srs-summary)
 3. [Kiến trúc Phần mềm (Software Architecture)](#3-kiến-trúc-phần-mềm-software-architecture)
 4. [Thiết kế Cơ sở Dữ liệu (Database Design & ERD)](#4-thiết-kế-cơ-sở-dữ-liệu-database-design--erd)
-5. [Thiết kế Chi tiết Luồng Nghiệp vụ & Thuật toán (Detailed Design)](#5-thiết-kế-chi-tiết-luồng-nghiệp-vụ--thuật-toán-detailed-design)
-6. [Thiết kế Giao diện & Trải nghiệm Người dùng (UI/UX Design)](#6-thiết-kế-giao-diện--trải-nghiệm-người-dùng-uiux-design)
-7. [Thiết kế Bảo mật & Xử lý Tương tranh (Security & Concurrency Design)](#7-thiết-kế-bảo-mật--xử-lý-tương-tranh-security--concurrency-design)
-8. [Triển khai, Kiểm thử & Định hướng Mở rộng (Deployment, QA & Roadmap)](#8-triển-khai-kiểm-thử--định-hướng-mở-rộng-deployment-qa--roadmap)
+5. [Thiết kế Chi tiết Luồng Nghiệp vụ, Máy Trạng thái & Thuật toán](#5-thiết-kế-chi-tiết-luồng-nghiệp-vụ-máy-trạng-thái--thuật-toán)
+6. [Thiết kế Hệ thống Giao diện (UI/UX Design System)](#6-thiết-kế-hệ-thống-giao-diện-uiux-design-system)
+7. [Hình ảnh Minh họa Chi tiết các Phân hệ Chức năng (Functional Walkthrough)](#7-hình-ảnh-minh-họa-chi-tiết-các-phân-hệ-chức-năng-functional-walkthrough)
+8. [Thiết kế Bảo mật & Xử lý Tương tranh (Security & Concurrency Design)](#8-thiết-kế-bảo-mật--xử-lý-tương-tranh-security--concurrency-design)
+9. [Triển khai, Kiểm thử Tự động & Định hướng Mở rộng (Deployment, QA & Roadmap)](#9-triển-khai-kiểm-thử-tự-động--định-hướng-mở-rộng-deployment-qa--roadmap)
 
 ---
 
@@ -31,6 +32,9 @@ Sự tách rời này gây bất cập lớn: giảng viên phải nhập điể
 ### 1.2. Giải pháp LearnFlow (University Portal Edition)
 **LearnFlow** hợp nhất trọn vẹn **Cổng Đào tạo Tín chỉ Đại học** và **Nền tảng LMS Bảo mật Cao** vào một hệ thống duy nhất:
 - **Đồng bộ xuyên suốt:** Từ lúc Phòng Đào tạo mở học kỳ $\rightarrow$ Giảng viên mở lớp học phần & tải học liệu qua vùng cách ly diệt virus $\rightarrow$ Sinh viên đăng ký tín chỉ (có kiểm tra trùng lịch & trần 24 tín chỉ) $\rightarrow$ Học tập trực tuyến trên Thời khóa biểu $\rightarrow$ Tự động tổng hợp sổ điểm thành phần (`10% Chuyên cần - 30% Bài tập - 60% Kiểm tra`) và quy đổi Điểm chữ (`A+` đến `F`), GPA/CPA hệ 4.
+
+![Bản đồ luồng nghiệp vụ tổng thể theo 3 vai trò](<./design/05/Bản đồ luồng theo vai trò.png>)
+*Hình 1.1: Bản đồ luồng nghiệp vụ tổng thể liên thông giữa Khách (Public), Sinh viên (Student), Giảng viên (Instructor) và Quản trị viên (Admin).*
 
 ---
 
@@ -115,6 +119,9 @@ flowchart LR
    - `OutboxProcessor`: Đọc các sự kiện `OutboxEvent` chưa xử lý (`QUIZ_ATTEMPT_SUBMITTED`, `ASSIGNMENT_SUBMITTED`, `ASSIGNMENT_GRADED`) để tạo bản ghi `Notification` cho người nhận (idempotent).
 5. **`apps/web` (`React 19 + Vite`):** Giao diện Single-Page Application (SPA) theo thiết kế Cổng thông tin Đào tạo Đại học UET.
 
+![Đặc tả kỹ thuật và bàn giao triển khai hệ thống](<./design/05/Đặc tả & bàn giao triển khai.png>)
+*Hình 3.1: Tổng quan đặc tả kỹ thuật, cấu trúc trạng thái và quy chuẩn bàn giao triển khai hệ thống LearnFlow.*
+
 ---
 
 ## 4. THIẾT KẾ CƠ SỞ DỮ LIỆU (DATABASE DESIGN & ERD)
@@ -168,9 +175,16 @@ erDiagram
 
 ---
 
-## 5. THIẾT KẾ CHI TIẾT LUỒNG NGHIỆP VỤ & THUẬT TOÁN (DETAILED DESIGN)
+## 5. THIẾT KẾ CHI TIẾT LUỒNG NGHIỆP VỤ, MÁY TRẠNG THÁI & THUẬT TOÁN
 
-### 5.1. Luồng Kiểm dịch Học liệu 2 Bước (Media Quarantine Pipeline)
+### 5.1. Thiết kế Máy Trạng thái (State Machines) của Hệ thống
+Hệ thống định nghĩa rõ các trạng thái giao diện và backend cho 4 luồng quan trọng nhất: **Xác thực**, **Kiểm dịch Tệp tải lên**, **Quyền truy cập Bài học**, và **Phòng thi Trắc nghiệm (Quiz Autosave)**.
+
+#### A. Máy trạng thái Xác thực & Phiên đăng nhập (Authentication States)
+![Thiết kế trạng thái xác thực và phiên đăng nhập](<./design/05/Trạng thái/Xác thực.png>)
+*Hình 5.1: Các trạng thái xử lý đăng nhập, cảnh báo lỗi trường dữ liệu, khóa tạm thời do quá giới hạn thử mật khẩu (Rate-Limit 429) và hết hạn phiên.*
+
+#### B. Luồng Kiểm dịch Học liệu 2 Bước (Media Quarantine Pipeline)
 ```mermaid
 sequenceDiagram
     participant Inst as Giảng viên / Sinh viên
@@ -198,6 +212,19 @@ sequenceDiagram
     end
 ```
 
+![Thiết kế trạng thái tệp tải lên và nộp bài](<./design/05/Trạng thái/Tệp tải lên & nộp bài.png>)
+*Hình 5.2: Máy trạng thái kiểm dịch tệp tải lên (`QUARANTINED` $\rightarrow$ `PROCESSING` $\rightarrow$ `READY` | `FAILED`) và trạng thái nộp bài tập theo phiên bản.*
+
+#### C. Máy trạng thái Quyền truy cập Bài học & Phát Học liệu (Lesson & ACL States)
+![Thiết kế trạng thái bài học và quyền truy cập](<./design/05/Trạng thái/Bài học & quyền truy cập.png>)
+*Hình 5.3: Các trạng thái phát Video/PDF qua Presigned URL, tự động làm mới token khi hết hạn và chặn truy cập trái phép (403 Forbidden).*
+
+#### D. Máy trạng thái Làm bài Trắc nghiệm & Lưu tự động (Quiz & Autosave States)
+![Thiết kế trạng thái Quiz và lưu câu trả lời](<./design/05/Trạng thái/Quiz & lưu câu trả lời.png>)
+*Hình 5.4: Cơ chế đồng bộ thời gian thực khi làm bài Quiz: Đang lưu (Saving), Đã lưu (Saved), Lỗi kết nối (Retry) và Hết giờ tự động đóng bài (Expired).*
+
+---
+
 ### 5.2. Thuật toán Đăng ký Tín chỉ & Chống Trùng Thời khóa biểu
 Khi sinh viên đăng ký lớp học phần $T$ trong học kỳ $S$, hệ thống thực thi giao dịch khóa dòng (`SELECT ... FOR UPDATE`) và kiểm tra 4 điều kiện bất biến:
 1. **Cổng đăng ký mở:** $S.\text{registrationOpen} = \text{true}$.
@@ -216,58 +243,129 @@ Khi sinh viên đăng ký lớp học phần $T$ trong học kỳ $S$, hệ th�
 ### 5.4. Động cơ Tính Điểm Học phần & Quy đổi CPA Tích lũy
 Điểm tổng kết hệ 10 của mỗi học phần được tính tự động theo thời gian thực từ kết quả học tập trên LMS:
 $$\text{FinalScore}_{10} = \text{round}_1\left(0.1 \times \text{Attendance}_{10} + 0.3 \times \text{Assignment}_{10} + 0.6 \times \text{Quiz}_{10}\right)$$
-Trong đó:
-- $\text{Attendance}_{10} = \text{round}_1\left(\frac{\text{Số bài bắt buộc đã hoàn thành}}{\text{Tổng số bài bắt buộc}} \times 10\right)$.
-- $\text{Assignment}_{10}$: Trung bình cộng điểm cao nhất của các bài tập trong lớp (quy về thang 10).
-- $\text{Quiz}_{10}$: Trung bình cộng điểm cao nhất của các bài kiểm tra trắc nghiệm đã nộp (quy về thang 10).
 - Điểm hệ 10 sau đó được ánh xạ sang Điểm chữ (`A+` $[9.0..10.0] \rightarrow 4.0$, `A` $[8.5..8.9] \rightarrow 3.7$, `B+` $[8.0..8.4] \rightarrow 3.5$, `B` $[7.0..7.9] \rightarrow 3.0$, `C+` $[6.5..6.9] \rightarrow 2.5$, `C` $[5.5..6.4] \rightarrow 2.0$, `D+` $[5.0..5.4] \rightarrow 1.5$, `D` $[4.0..4.9] \rightarrow 1.0$, `F` $[<4.0] \rightarrow 0.0$) và tính **CPA tích lũy toàn khóa** có trọng số theo số tín chỉ.
 
 ---
 
-## 6. THIẾT KẾ GIAO DIỆN & TRẢI NGHIỆM NGƯỜI DÙNG (UI/UX DESIGN)
+## 6. THIẾT KẾ HỆ THỐNG GIAO DIỆN (UI/UX DESIGN SYSTEM)
 
-### 6.1. Ngôn ngữ Thiết kế (Design System & Tokens)
-Giao diện được thiết kế theo chuẩn **Cổng Thông tin Đào tạo Đại học (UET Portal Style)** kết hợp không gian học tập hiện đại:
+### 6.1. Ngôn ngữ Thiết kế & Design Tokens
+Giao diện kết hợp phong cách **Cổng Thông tin Đào tạo Đại học (UET Portal Style)** với bộ quy chuẩn Design Tokens đồng nhất:
 - **Bảng màu chủ đạo (Color Palette):**
   - **Primary Navy (`#003366` / `#0b1f3a`):** Thanh điều hướng trên cùng (Topbar), tiêu đề chính và nút hành động cấp 1.
   - **Accent Teal (`#087f76`):** Nhãn trạng thái hoạt động, thanh tiến độ học tập, điểm nhấn tương tác.
   - **Surface & Background (`#f3f7f5` / `#ffffff`):** Nền sáng trung tính giúp đọc tài liệu và xem bảng điểm thời gian dài không mỏi mắt.
   - **Semantic Colors:** Thành công `#159875` (Đạt / `READY`), Cảnh báo `#e5a22e` (Đang xử lý / Sắp hết giờ), Lỗi `#c84c4c` (Trùng lịch / Quá hạn / Học lại `F`).
-- **Bố cục (Layout Architecture):**
-  - **Màn hình Pre-login (Trước đăng nhập):** Chia 2 cột gồm **Bảng tin Công văn Học vụ** (bên trái, cho phép sinh viên xem thông báo chung mà chưa cần đăng nhập) và **Khung Đăng nhập / Đăng ký** (bên phải).
-  - **Màn hình Post-login (Sau đăng nhập):** Cấu trúc App Shell gồm **Topbar Xanh Navy** (hiển thị tên trường, học kỳ hiện hành, chuông thông báo `NotificationBell`, thông tin MSSV/Vai trò) và **Sidebar Điều hướng** tùy biến theo từng phân quyền.
 
-### 6.2. Sơ đồ Phân luồng Màn hình (Sitemap)
-```mermaid
-flowchart TD
-    Root["Cổng Thông tin LearnFlow (/)"] --> PreLogin["Màn hình Pre-Login:\nBảng tin Học vụ + Form Đăng nhập"]
-    Root --> PostLogin["App Shell (Đã đăng nhập)"]
+![Nền tảng Design Tokens của LearnFlow](<./design/00/Nền tảng LearnFlow.png>)
+*Hình 6.1: Hệ thống Design Tokens (Màu sắc, Typography, Spacing, Grid và Elevation) của LearnFlow.*
 
-    PostLogin --> Common["Phân hệ Chung"]
-    Common --> News["Bảng tin Học vụ (AcademicAnnouncements)"]
-    Common --> Profile["Hồ sơ Học vụ & Thẻ SV (AcademicProfile)"]
-    Common --> Notif["Thông báo Thời gian thực (NotificationBell)"]
+### 6.2. Thư viện Thành phần Giao diện (Component Library & Variants)
+![Thư viện thành phần và các biến thể trạng thái](<./design/00/Thành phần & biến thể.png>)
+*Hình 6.2: Các biến thể trạng thái của Button, Input, Badge, Card, Modal và Progress Bar.*
 
-    PostLogin --> StudentFlow["Phân hệ Sinh viên (STUDENT)"]
-    StudentFlow --> Reg["Đăng ký Học phần Tín chỉ (CourseRegistration)"]
-    StudentFlow --> TKB["Thời khóa biểu Tuần dạng Lưới (Timetable)"]
-    StudentFlow --> MyLearn["Lớp học phần của tôi (MyLearning)"]
-    StudentFlow --> Player["Không gian Học tập (LearningPlayer:\nVideo/PDF + QuizPlayer + AssignmentPlayer)"]
-    StudentFlow --> CPA["Kết quả Học tập & Bảng điểm CPA (StudentTranscript)"]
-
-    PostLogin --> InstructorFlow["Phân hệ Giảng viên (INSTRUCTOR)"]
-    InstructorFlow --> ManageCourse["Quản lý Lớp học phần & Học liệu (Courses / CourseDetail)"]
-    InstructorFlow --> Authoring["Soạn Đề thi & Bài tập (QuizEditor / AssignmentEditor)"]
-    InstructorFlow --> Gradebook["Sổ điểm Lớp học phần (CourseGradebook)"]
-
-    PostLogin --> AdminFlow["Phân hệ Phòng Đào tạo (ADMIN)"]
-    AdminFlow --> SemMgr["Quản lý Học kỳ & Đóng/Mở Cổng ĐK"]
-    AdminFlow --> UserMgr["Quản lý Tài khoản, Cấp MSSV & Kiểm duyệt Lớp"]
-```
+![Thư viện components gốc dùng chung toàn hệ thống](<./design/00/Thư viện components gốc.png>)
+*Hình 6.3: Thư viện các khối giao diện gốc (Navigation, Course Cards, Tables, Player Controls, Notification Items).*
 
 ---
 
-## 7. THIẾT KẾ BẢO MẬT & XỬ LÝ TƯƠNG TRANH (SECURITY & CONCURRENCY DESIGN)
+## 7. HÌNH ẢNH MINH HỌA CHI TIẾT CÁC PHÂN HỆ CHỨC NĂNG (FUNCTIONAL WALKTHROUGH)
+
+### 7.1. Phân hệ Cổng Thông tin Chung & Xác thực (Public Portal & Authentication)
+Khi truy cập hệ thống, người dùng có thể xem ngay thông tin giới thiệu, tra cứu danh mục học phần mở và thực hiện Đăng nhập / Đăng ký tài khoản sinh viên an toàn.
+
+![Giao diện Trang chủ Cổng thông tin LearnFlow](<./design/01/Trang chủ.png>)
+*Hình 7.1: Giao diện Trang chủ (Landing Page) và Cổng thông tin Đào tạo LearnFlow.*
+
+![Giao diện Đăng nhập trên Desktop](<./design/01/Đăng nhập/Desktop.png>)
+*Hình 7.2: Giao diện Đăng nhập hệ thống (xác thực Cookie HttpOnly & cấp CSRF Token).*
+
+![Giao diện Đăng ký tài khoản Sinh viên trên Desktop](<./design/01/Đăng ký/Desktop.png>)
+*Hình 7.3: Giao diện Đăng ký tài khoản (mặc định gán quyền `STUDENT` với cơ chế kiểm tra mật khẩu mạnh $\ge 12$ ký tự).*
+
+---
+
+### 7.2. Phân hệ Sinh viên — Khám phá Khóa học, Đăng ký Tín chỉ & Tiến độ Học tập
+Sau khi đăng nhập, sinh viên được cung cấp bảng điều khiển tổng quan tiến độ học tập, cổng đăng ký lớp học phần tín chỉ, thời khóa biểu tuần và không gian học tập trực tuyến.
+
+![Bảng điều khiển Tổng quan Sinh viên](<./design/02/Tổng quan/Desktop.png>)
+*Hình 7.4: Màn hình Tổng quan Sinh viên (Student Dashboard) hiển thị tiến độ học phần, bài học đang học dở và hạn nộp bài sắp tới.*
+
+![Danh mục Khám phá và Đăng ký Lớp học phần](<./design/02/Khám phá khóa học/Desktop.png>)
+*Hình 7.5: Giao diện Danh mục Lớp học phần & Cổng Đăng ký Tín chỉ (hỗ trợ tìm kiếm, lọc học kỳ và kiểm tra sĩ số).*
+
+![Chi tiết Lớp học phần khi chưa đăng ký](<./design/02/Chi tiết khóa học/Chưa đăng ký.png>)
+*Hình 7.6: Trang Chi tiết Lớp học phần (hiển thị đề cương chương mục, thông tin tín chỉ, lịch học và nút Đăng ký học phần).*
+
+![Danh sách Lớp học phần của tôi](<./design/02/Khóa học của tôi.png>)
+*Hình 7.7: Màn hình "Khóa học của tôi" (`MyLearning`) theo dõi phần trăm hoàn thành của từng lớp học phần đã đăng ký.*
+
+---
+
+### 7.3. Phân hệ Không gian Học tập Trực tuyến — Video Player, PDF, Quiz & Assignment
+Không gian học tập (`LearningPlayer`) hỗ trợ xem bài giảng Video MP4 (có chống tua nhanh và lưu vị trí xem dở), đọc giáo trình PDF, làm bài kiểm tra trắc nghiệm đếm ngược và nộp bài tập theo phiên bản.
+
+![Trình phát Bài học Video trực tuyến](<./design/02/Bài học video/Desktop.png>)
+*Hình 7.8: Giao diện Học Video trực tuyến qua Presigned URL kèm cây thư mục Chương/Bài học và theo dõi tiến độ tự động.*
+
+![Chế độ Tập trung khi xem bài giảng](<./design/02/Bài học/Chế độ tập trung.png>)
+*Hình 7.9: Chế độ Tập trung (Focus Mode) thu gọn thanh điều hướng để tối ưu không gian xem bài giảng.*
+
+![Trình đọc Giáo trình PDF trực tuyến](<./design/02/Bài học PDF.png>)
+*Hình 7.10: Giao diện đọc tài liệu PDF trực tuyến và xác nhận hoàn thành bài đọc.*
+
+![Giao diện Phòng thi Trắc nghiệm Quiz đang làm bài](<./design/02/Quiz/Đang làm bài.png>)
+*Hình 7.11: Giao diện Phòng thi Trắc nghiệm (Quiz Player) với đồng hồ đếm ngược chuẩn Server UTC và trạng thái tự động lưu đáp án.*
+
+![Giao diện Kết quả bài thi Trắc nghiệm sau khi nộp](<./design/02/Quiz/Kết quả được xác nhận.png>)
+*Hình 7.12: Màn hình Kết quả bài thi Quiz được chấm tự động tại máy chủ ngay sau khi nộp bài.*
+
+![Giao diện Nộp bài tập và Lịch sử phiên bản Revision](<./design/02/Bài tập & lịch sử phiên bản.png>)
+*Hình 7.13: Giao diện Nộp bài tập lớn (Assignment) hỗ trợ tải tệp qua kiểm dịch ClamAV, quản lý lịch sử phiên bản (`Revision 1, 2...`) và xem nhận xét của giảng viên.*
+
+![Trung tâm Thông báo và Hồ sơ Học vụ Sinh viên](<./design/02/Thông báo.png>)
+*Hình 7.14: Trung tâm Thông báo thời gian thực (`Notifications`) cập nhật ngay khi có kết quả chấm bài hoặc thông báo lớp học phần.*
+
+![Hồ sơ Tài khoản và Thẻ Sinh viên](<./design/02/Tài khoản.png>)
+*Hình 7.15: Giao diện Quản lý Hồ sơ Học vụ cá nhân (MSSV, Khoa/Viện, Khóa học và bảo mật tài khoản).*
+
+---
+
+### 7.4. Phân hệ Giảng viên — Quản trị Lớp học phần, Soạn Đề thi & Chấm bài
+Giảng viên sở hữu không gian làm việc chuyên biệt gồm 6 tab để biên tập cấu trúc môn học, tải học liệu, thiết kế ngân hàng câu hỏi trắc nghiệm, chấm bài tập theo phiên bản và xuất sổ điểm lớp học phần.
+
+![Bảng điều khiển Tổng quan Giảng viên](<./design/03/Tổng quan giảng viên.png>)
+*Hình 7.16: Màn hình Tổng quan Giảng viên (`Instructor Dashboard`) thống kê số lượng lớp phụ trách, học viên đăng ký và bài nộp chờ chấm.*
+
+![Không gian quản trị Lớp học phần 6 Tab của Giảng viên](<./design/03/Không gian khóa học/Sáu tab.png>)
+*Hình 7.17: Không gian làm việc 6 Tab của Giảng viên: Tổng quan, Chương trình học, Học liệu Media, Đề thi Quiz, Bài tập Assignment và Sổ điểm Học viên.*
+
+![Kiểm tra điều kiện và Xác nhận Xuất bản Lớp học phần](<./design/03/Kiểm tra & xác nhận xuất bản.png>)
+*Hình 7.18: Hộp thoại kiểm tra điều kiện xuất bản (`validatePublish`) đảm bảo mọi học liệu bắt buộc đã đạt trạng thái `READY` (sạch virus) trước khi mở lớp.*
+
+![Giao diện Chấm bài tập theo Phiên bản Revision v2](<./design/03/Chấm bài/Phiên bản v2.png>)
+*Hình 7.19: Giao diện Chấm điểm và Phản hồi Bài tập cho từng phiên bản nộp bài (`Revision v2`) của sinh viên.*
+
+![Giao diện Trình soạn thảo Đề thi Trắc nghiệm thực tế](<../qa-automation/screenshots/i4_01_quiz_editor.png>)
+*Hình 7.20: Ảnh chụp thực tế công cụ Soạn thảo Đề thi Trắc nghiệm (`QuizEditor`) trên trình duyệt khi chạy kiểm thử tự động.*
+
+---
+
+### 7.5. Phân hệ Quản trị viên / Phòng Đào tạo — Phân quyền, Kiểm duyệt & Nhật ký Kiểm toán
+Phòng Đào tạo / Quản trị viên (`ADMIN`) quản lý toàn bộ vòng đời học kỳ, danh sách người dùng, cấp phát MSSV, điều tiết trạng thái khóa học và giám sát nhật ký kiểm toán (`AuditLog`).
+
+![Giao diện Quản lý Người dùng và Cấp quyền của Admin](<./design/04/Người dùng.png>)
+*Hình 7.21: Giao diện Quản lý Danh sách Người dùng, lọc theo vai trò/trạng thái và khóa/mở khóa tài khoản.*
+
+![Giao diện Phân quyền, Kiểm duyệt Khóa học và Nhật ký Kiểm toán](<./design/04/Phân quyền, kiểm duyệt & nhật ký.png>)
+*Hình 7.22: Giao diện Kiểm duyệt Trạng thái Lớp học phần (`PUBLISHED` / `ARCHIVED` / `SUSPENDED`) và Tra cứu Nhật ký Kiểm toán (`AuditLog`) bất biến.*
+
+![Hộp thoại Xác nhận Thay đổi Vai trò có ghi vết Audit](<./design/04/Xác nhận thay đổi vai trò.png>)
+*Hình 7.23: Hộp thoại xác nhận nâng/hạ quyền người dùng (`STUDENT` $\leftrightarrow$ `INSTRUCTOR` $\leftrightarrow$ `ADMIN`) bắt buộc xác thực CSRF và ghi nhận vào bảng `audit_logs`.*
+
+---
+
+## 8. THIẾT KẾ BẢO MẬT & XỬ LÝ TƯƠNG TRANH (SECURITY & CONCURRENCY DESIGN)
 
 | Mối đe dọa / Rủi ro Kỹ thuật | Giải pháp Thiết kế trong LearnFlow | Tầng Thực thi |
 | :--- | :--- | :--- |
@@ -280,19 +378,19 @@ flowchart TD
 
 ---
 
-## 8. TRIỂN KHAI, KIỂM THỬ & ĐỊNH HƯỚNG MỞ RỘNG (DEPLOYMENT, QA & ROADMAP)
+## 9. TRIỂN KHAI, KIỂM THỬ TỰ ĐỘNG & ĐỊNH HƯỚNG MỞ RỘNG (DEPLOYMENT, QA & ROADMAP)
 
-### 8.1. Kiến trúc Triển khai Docker (Deployment Topology)
+### 9.1. Kiến trúc Triển khai Docker (Deployment Topology)
 Hệ thống hỗ trợ cả môi trường phát triển cục bộ (`infra/compose.yaml`) và đóng gói Production (`infra/compose.prod.yaml`) với cơ chế kiểm tra sức khỏe sâu (`GET /api/v1/health/ready` xác minh kết nối thực tế tới PostgreSQL, Redis và S3 Bucket):
 - **Web Frontend:** `:5173` (Dev) / Nginx Static Serving (Prod).
 - **API Server:** `:3000` (`/api/v1/*`).
 - **PostgreSQL 17:** `:15432` | **Redis 8:** `:16379` | **MinIO S3:** `:19000` (API) & `:19001` (Console) | **ClamAV:** `:3310`.
 
-### 8.2. Chiến lược Đảm bảo Chất lượng (Quality Assurance)
+### 9.2. Chiến lược Đảm bảo Chất lượng (Quality Assurance)
 - **Unit & Domain Tests (`Vitest`):** Kiểm thử toàn bộ các hàm tính toán cốt lõi (`40/40 tests PASS` trên 15 test suites): kiểm tra mật khẩu `scrypt`, `LoginRateLimiter`, hợp nhất khoảng thời gian xem video `mergeRanges`, kiểm tra điều kiện xuất bản khóa học, thuật toán trùng lịch học tín chỉ, và công thức quy đổi điểm chữ / CPA.
 - **Integration & E2E Tests:** Kiểm thử tích hợp trực tiếp trên PostgreSQL, Redis, MinIO và ClamAV thật, bao phủ trọn vẹn vòng đời từ lúc Giảng viên tạo lớp $\rightarrow$ Tải PDF/MP4 $\rightarrow$ Quét virus $\rightarrow$ Xuất bản $\rightarrow$ Sinh viên đăng ký tín chỉ $\rightarrow$ Học & làm Quiz $\rightarrow$ Nộp bài tập $\rightarrow$ Chấm điểm & cập nhật CPA.
 
-### 8.3. Định hướng Mở rộng Tương lai (Future Roadmap)
+### 9.3. Định hướng Mở rộng Tương lai (Future Roadmap)
 1. **Quản lý Học phí & Cổng Thanh toán VietQR:** Tự động tính học phí theo số tín chỉ đăng ký và gạch nợ tự động qua Webhook ngân hàng.
 2. **Đồ thị Học phần Tiên quyết & Cây Chương trình Đào tạo:** Kiểm tra điều kiện môn học tiên quyết (Prerequisite) khi đăng ký tín chỉ và theo dõi tiến độ xét tốt nghiệp (130+ tín chỉ).
 3. **Adaptive HLS Video Streaming (`FFmpeg`):** Băm nhỏ video sang chuẩn `.m3u8` đa độ phân giải (`360p/720p/1080p`) trong Worker.
