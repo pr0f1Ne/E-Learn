@@ -1,11 +1,13 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  AttendanceStatus,
   AuthUser,
   CourseGradeItem,
   InstructorCourseGradebookResponse,
   InstructorCourseGradebookRow,
   StudentTranscriptResponse,
 } from '@learnflow/contracts';
+import { computeRollCallScore10 } from '../course-workspace/attendance-rules.js';
 import { DatabaseService } from '../database/database.service.js';
 import {
   computeCumulativeStats,
@@ -35,6 +37,11 @@ export class GradebookService {
         course: {
           include: {
             semester: true,
+            attendanceSessions: {
+              include: {
+                records: { where: { studentId: user.id } },
+              },
+            },
             modules: {
               include: {
                 lessons: {
@@ -75,8 +82,19 @@ export class GradebookService {
         enrollment.progress.filter((p) => p.completedAt !== null).map((p) => p.lessonId),
       );
       const completedRequired = requiredIds.filter((id) => completedSet.has(id)).length;
+      const rollCallSessions = Array.isArray(course.attendanceSessions)
+        ? course.attendanceSessions
+        : [];
       const attendanceScore10 =
-        requiredIds.length > 0 ? round1((completedRequired / requiredIds.length) * 10) : 10.0;
+        rollCallSessions.length > 0
+          ? computeRollCallScore10(
+              rollCallSessions.map(
+                (sess) => (sess.records[0]?.status ?? 'PRESENT') as AttendanceStatus,
+              ),
+            )
+          : requiredIds.length > 0
+            ? round1((completedRequired / requiredIds.length) * 10)
+            : 10.0;
 
       // Assignment average (converted to 10-point scale)
       const assignments = lessons
@@ -156,6 +174,9 @@ export class GradebookService {
       where: { id: courseId },
       include: {
         semester: true,
+        attendanceSessions: {
+          include: { records: true },
+        },
         modules: {
           include: {
             lessons: {
@@ -212,9 +233,23 @@ export class GradebookService {
         enr.progress.filter((p) => p.completedAt !== null).map((p) => p.lessonId),
       );
       const completedRequired = requiredIds.filter((id) => completedSet.has(id)).length;
-      const attendancePercent =
-        requiredIds.length > 0 ? Math.round((completedRequired / requiredIds.length) * 100) : 100;
-      const attendanceScore10 = round1(attendancePercent / 10);
+      const rollCallSessions = Array.isArray(course.attendanceSessions)
+        ? course.attendanceSessions
+        : [];
+      const attendanceScore10 =
+        rollCallSessions.length > 0
+          ? computeRollCallScore10(
+              rollCallSessions.map((sess) => {
+                const rec = sess.records.find((r) => r.studentId === enr.userId);
+                return (rec?.status ?? 'PRESENT') as AttendanceStatus;
+              }),
+            )
+          : round1(
+              (requiredIds.length > 0
+                ? Math.round((completedRequired / requiredIds.length) * 100)
+                : 100) / 10,
+            );
+      const attendancePercent = Math.round(attendanceScore10 * 10);
 
       let assignmentScore10 = attendanceScore10;
       if (assignments.length > 0) {

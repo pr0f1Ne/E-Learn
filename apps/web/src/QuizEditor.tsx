@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AuthSessionResponse, ConfigureQuizInput } from '@learnflow/contracts';
+import { QuizAttemptManager } from './QuizAttemptManager';
 
 type QuestionDraft = {
   prompt: string;
@@ -22,6 +23,10 @@ export function QuizEditor({
   const [durationMinutes, setDurationMinutes] = useState(15);
   const [maxAttempts, setMaxAttempts] = useState(3);
   const [passScore, setPassScore] = useState(80);
+  const [shuffleQuestions, setShuffleQuestions] = useState(true);
+  const [shuffleOptions, setShuffleOptions] = useState(true);
+  const [requireFullscreen, setRequireFullscreen] = useState(true);
+  const [maxViolations, setMaxViolations] = useState(3);
   const [questions, setQuestions] = useState<QuestionDraft[]>([
     {
       prompt: 'Câu hỏi 1: Lựa chọn nào sau đây là chính xác?',
@@ -83,6 +88,10 @@ export function QuizEditor({
       durationMinutes,
       maxAttempts,
       passScore,
+      shuffleQuestions,
+      shuffleOptions,
+      requireFullscreen,
+      maxViolations,
       questions: questions.map((q, qIdx) => ({
         prompt: q.prompt,
         position: qIdx + 1,
@@ -160,6 +169,56 @@ export function QuizEditor({
               max="100"
               value={passScore}
               onChange={(e) => setPassScore(Number(e.target.value))}
+              required
+            />
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: '14px',
+            padding: '12px 14px',
+            background: '#eff6ff',
+            border: '1px solid #bfdbfe',
+            borderRadius: '10px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+            gap: '10px',
+            alignItems: 'center',
+          }}
+        >
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+            <input
+              type="checkbox"
+              checked={shuffleQuestions}
+              onChange={(e) => setShuffleQuestions(e.target.checked)}
+            />
+            Trộn thứ tự câu hỏi
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+            <input
+              type="checkbox"
+              checked={shuffleOptions}
+              onChange={(e) => setShuffleOptions(e.target.checked)}
+            />
+            Trộn thứ tự đáp án
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+            <input
+              type="checkbox"
+              checked={requireFullscreen}
+              onChange={(e) => setRequireFullscreen(e.target.checked)}
+            />
+            Bắt buộc Fullscreen
+          </label>
+          <div>
+            <label style={{ fontSize: '12px' }}>Ngưỡng thu bài tự động (vi phạm)</label>
+            <input
+              type="number"
+              min="1"
+              max="10"
+              value={maxViolations}
+              onChange={(e) => setMaxViolations(Number(e.target.value))}
               required
             />
           </div>
@@ -246,6 +305,8 @@ export function QuizEditor({
         {statusMsg && <p style={{ color: '#087f76', marginTop: '12px' }}>{statusMsg}</p>}
         {errorMsg && <p className="form-error">{errorMsg}</p>}
       </form>
+
+      <QuizAttemptManager lessonId={lessonId} lessonTitle={lessonTitle} session={session} />
     </div>
   );
 }

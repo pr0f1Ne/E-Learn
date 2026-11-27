@@ -5,22 +5,35 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   ConfigureQuizInput,
+  QuizAttemptsOverviewResponse,
   QuizAttemptView,
   QuizResultView,
+  QuizStudentAttemptSummary,
+  ReportProctorEventInput,
+  ReportProctorEventResponse,
+  ResetQuizAttemptsResponse,
   StudentQuizView,
   AuthUser,
 } from '@learnflow/contracts';
 import { DatabaseService } from '../database/database.service.js';
 import { PolicyService } from '../auth/policy.service.js';
+import { RealtimeService } from '../notifications/realtime.service.js';
+import {
+  describeProctorViolation,
+  seededShuffle,
+  shouldAutoSubmitOnViolation,
+} from './anti-cheat.js';
 
 @Injectable()
 export class QuizzesService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(PolicyService) private readonly policy: PolicyService,
+    @Optional() @Inject(RealtimeService) private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -61,6 +74,10 @@ export class QuizzesService {
             durationMinutes: input.durationMinutes,
             maxAttempts: input.maxAttempts,
             passScore: input.passScore,
+            shuffleQuestions: input.shuffleQuestions ?? true,
+            shuffleOptions: input.shuffleOptions ?? true,
+            requireFullscreen: input.requireFullscreen ?? true,
+            maxViolations: input.maxViolations ?? 3,
           },
         });
         await tx.quizQuestion.deleteMany({ where: { quizId: quiz.id } });
@@ -71,6 +88,10 @@ export class QuizzesService {
             durationMinutes: input.durationMinutes,
             maxAttempts: input.maxAttempts,
             passScore: input.passScore,
+            shuffleQuestions: input.shuffleQuestions ?? true,
+            shuffleOptions: input.shuffleOptions ?? true,
+            requireFullscreen: input.requireFullscreen ?? true,
+            maxViolations: input.maxViolations ?? 3,
           },
         });
       }
@@ -151,6 +172,10 @@ export class QuizzesService {
       questionsCount: lesson.quiz.questions.length,
       attemptsUsed: attemptsCount,
       canAttempt: attemptsCount < lesson.quiz.maxAttempts,
+      shuffleQuestions: lesson.quiz.shuffleQuestions ?? true,
+      shuffleOptions: lesson.quiz.shuffleOptions ?? true,
+      requireFullscreen: lesson.quiz.requireFullscreen ?? true,
+      maxViolations: lesson.quiz.maxViolations ?? 3,
     };
   }
 
@@ -349,6 +374,8 @@ export class QuizzesService {
           score: attempt.score ?? 0,
           passScore: attempt.quiz.passScore,
           passed: attempt.passed,
+          violationCount: attempt.violationCount ?? 0,
+          autoSubmittedByAntiCheat: attempt.autoSubmittedByAntiCheat ?? false,
           submittedAt: (attempt.submittedAt ?? attempt.updatedAt).toISOString(),
         };
       }
@@ -444,9 +471,395 @@ export class QuizzesService {
         score: finalScorePercent,
         passScore: attempt.quiz.passScore,
         passed,
+        violationCount: attempt.violationCount ?? 0,
+        autoSubmittedByAntiCheat: attempt.autoSubmittedByAntiCheat ?? false,
         submittedAt: now.toISOString(),
       };
     });
+  }
+
+  /**
+   * Ghi nhận sự kiện giám sát phòng thi (Anti-Cheat Proctoring) & tự động thu bài khi chạm ngưỡng vi phạm
+   */
+  async reportProctorEvent(
+    attemptId: string,
+    userId: string,
+    input: ReportProctorEventInput,
+    requestId = 'proctor',
+  ): Promise<ReportProctorEventResponse> {
+    const attempt = await this.database.client.quizAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        quiz: {
+          include: {
+            lesson: { include: { module: { include: { course: true } } } },
+          },
+        },
+        user: { select: { email: true, studentCode: true } },
+      },
+    });
+
+    if (!attempt) throw new NotFoundException('Không tìm thấy lượt làm bài.');
+    if (attempt.userId !== userId) {
+      throw new ForbiddenException('Bạn không sở hữu lượt làm bài này.');
+    }
+
+    const maxViolations = attempt.quiz.maxViolations ?? 3;
+    if (attempt.status !== 'IN_PROGRESS') {
+      return {
+        violationCount: attempt.violationCount ?? 0,
+        maxViolations,
+        autoSubmitted: attempt.autoSubmittedByAntiCheat ?? false,
+      };
+    }
+
+    const description = input.details.trim() || describeProctorViolation(input.eventType);
+
+    const updatedAttempt = await this.database.client.$transaction(async (tx) => {
+      await tx.quizProctorEvent.create({
+        data: {
+          attemptId,
+          userId,
+          eventType: input.eventType,
+          details: description,
+        },
+      });
+
+      return tx.quizAttempt.update({
+        where: { id: attemptId },
+        data: { violationCount: { increment: 1 } },
+      });
+    });
+
+    const newCount = updatedAttempt.violationCount;
+    if (shouldAutoSubmitOnViolation(newCount, maxViolations)) {
+      await this.database.client.quizAttempt.update({
+        where: { id: attemptId },
+        data: { autoSubmittedByAntiCheat: true },
+      });
+
+      const result = await this.submitQuiz(attemptId, userId);
+      const course = attempt.quiz.lesson.module.course;
+
+      await this.database.client.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'QUIZ_AUTO_SUBMITTED_ANTICHEAT',
+          resourceType: 'QuizAttempt',
+          resourceId: attemptId,
+          requestId,
+          metadata: {
+            violationCount: newCount,
+            maxViolations,
+            lastEventType: input.eventType,
+            score: result.score,
+          },
+        },
+      });
+
+      const instructorNotif = await this.database.client.notification.create({
+        data: {
+          userId: course.ownerId,
+          title: 'Cảnh báo Giám sát Phòng thi: Tự động thu bài',
+          content: `Sinh viên ${attempt.user.studentCode ?? attempt.user.email} đã vi phạm quy chế phòng thi ${newCount}/${maxViolations} lần (${description}) tại bài "${attempt.quiz.lesson.title}". Hệ thống đã tự động thu bài.`,
+          type: 'PROCTOR_ALERT',
+          link: `/courses/${course.id}`,
+        },
+      });
+
+      void this.realtime?.emitToUser(course.ownerId, 'PROCTOR_ALERT', {
+        id: instructorNotif.id,
+        title: instructorNotif.title,
+        content: instructorNotif.content,
+      });
+
+      return {
+        violationCount: newCount,
+        maxViolations,
+        autoSubmitted: true,
+        result: { ...result, violationCount: newCount, autoSubmittedByAntiCheat: true },
+      };
+    }
+
+    return {
+      violationCount: newCount,
+      maxViolations,
+      autoSubmitted: false,
+    };
+  }
+
+  /**
+   * Giảng viên / Admin: Xem danh sách lượt làm bài của toàn bộ sinh viên trong lớp cho một bài Quiz
+   */
+  async listQuizAttempts(
+    lessonId: string,
+    user: AuthUser,
+  ): Promise<QuizAttemptsOverviewResponse> {
+    const lesson = await this.database.client.lesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        module: { include: { course: true } },
+        quiz: true,
+      },
+    });
+    if (!lesson) throw new NotFoundException('Không tìm thấy bài học.');
+    if (!lesson.quiz) {
+      throw new NotFoundException('Bài học này chưa được cấu hình nội dung Quiz.');
+    }
+
+    this.policy.assertCourseOwner(user, lesson.module.course.ownerId);
+
+    const [enrollments, attempts] = await Promise.all([
+      this.database.client.enrollment.findMany({
+        where: { courseId: lesson.module.courseId, status: 'ACTIVE' },
+        include: {
+          user: {
+            select: { id: true, fullName: true, email: true, studentCode: true },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.database.client.quizAttempt.findMany({
+        where: { quizId: lesson.quiz.id },
+        include: {
+          user: {
+            select: { id: true, fullName: true, email: true, studentCode: true },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const studentMap = new Map<
+      string,
+      {
+        id: string;
+        fullName: string;
+        email: string;
+        studentCode: string | null;
+      }
+    >();
+
+    for (const enr of enrollments) {
+      studentMap.set(enr.user.id, enr.user);
+    }
+    for (const att of attempts) {
+      if (!studentMap.has(att.user.id)) {
+        studentMap.set(att.user.id, att.user);
+      }
+    }
+
+    const students: QuizStudentAttemptSummary[] = [];
+    for (const st of studentMap.values()) {
+      const stAttempts = attempts.filter((a) => a.userId === st.id);
+      const scores = stAttempts
+        .map((a) => a.score)
+        .filter((s): s is number => typeof s === 'number');
+      const bestScore = scores.length > 0 ? Math.max(...scores) : null;
+      const passed = stAttempts.some((a) => a.passed);
+      const inProgress = stAttempts.some((a) => a.status === 'IN_PROGRESS');
+      const totalViolations = stAttempts.reduce((sum, a) => sum + (a.violationCount ?? 0), 0);
+      const submittedDates = stAttempts
+        .map((a) => a.submittedAt)
+        .filter((d): d is Date => d !== null)
+        .sort((a, b) => b.getTime() - a.getTime());
+
+      students.push({
+        studentId: st.id,
+        studentName: st.fullName.trim() || st.email.split('@')[0] || 'Sinh viên',
+        studentCode: st.studentCode,
+        studentEmail: st.email,
+        attemptsUsed: stAttempts.length,
+        maxAttempts: lesson.quiz.maxAttempts,
+        bestScore,
+        passed,
+        inProgress,
+        totalViolations,
+        lastSubmittedAt: submittedDates[0]?.toISOString() ?? null,
+      });
+    }
+
+    students.sort((a, b) => b.attemptsUsed - a.attemptsUsed || a.studentName.localeCompare(b.studentName));
+
+    return {
+      quizId: lesson.quiz.id,
+      lessonId: lesson.id,
+      lessonTitle: lesson.title,
+      maxAttempts: lesson.quiz.maxAttempts,
+      passScore: lesson.quiz.passScore,
+      students,
+    };
+  }
+
+  /**
+   * Giảng viên / Admin: Reset toàn bộ lượt làm bài Quiz của một sinh viên cụ thể
+   */
+  async resetStudentAttempts(
+    lessonId: string,
+    studentId: string,
+    user: AuthUser,
+    requestId = 'quiz-reset',
+  ): Promise<ResetQuizAttemptsResponse> {
+    const lesson = await this.database.client.lesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        module: { include: { course: true } },
+        quiz: true,
+      },
+    });
+    if (!lesson) throw new NotFoundException('Không tìm thấy bài học.');
+    if (!lesson.quiz) {
+      throw new NotFoundException('Bài học này chưa được cấu hình nội dung Quiz.');
+    }
+
+    this.policy.assertCourseOwner(user, lesson.module.course.ownerId);
+
+    const quizId = lesson.quiz.id;
+    const courseId = lesson.module.courseId;
+
+    const deletedCount = await this.database.client.$transaction(async (tx) => {
+      const deleted = await tx.quizAttempt.deleteMany({
+        where: { quizId, userId: studentId },
+      });
+
+      const enrollment = await tx.enrollment.findFirst({
+        where: { userId: studentId, courseId },
+        select: { id: true },
+      });
+      if (enrollment) {
+        await tx.lessonProgress.updateMany({
+          where: { enrollmentId: enrollment.id, lessonId },
+          data: { completedAt: null },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'QUIZ_ATTEMPTS_RESET',
+          resourceType: 'Quiz',
+          resourceId: quizId,
+          requestId,
+          metadata: { lessonId, courseId, studentId, deletedCount: deleted.count },
+        },
+      });
+
+      return deleted.count;
+    });
+
+    if (deletedCount > 0) {
+      const notifTitle = `Đã mở lại lượt làm bài: ${lesson.title}`;
+      const notifContent = `Giảng viên / Phòng Đào tạo đã reset ${deletedCount} lượt làm bài của bạn. Bạn có thể vào làm lại bài kiểm tra ngay bây giờ.`;
+      await this.database.client.notification.create({
+        data: {
+          userId: studentId,
+          title: notifTitle,
+          content: notifContent,
+          type: 'QUIZ_RESET',
+          link: `/courses/${courseId}`,
+        },
+      });
+      void this.realtime?.emitToUser(studentId, 'NOTIFICATION_NEW', {
+        title: notifTitle,
+        content: notifContent,
+      });
+    }
+
+    return {
+      quizId,
+      lessonId,
+      studentId,
+      deletedCount,
+    };
+  }
+
+  /**
+   * Giảng viên / Admin: Reset lượt làm bài Quiz cho toàn bộ sinh viên trong lớp
+   */
+  async resetAllAttempts(
+    lessonId: string,
+    user: AuthUser,
+    requestId = 'quiz-reset-all',
+  ): Promise<ResetQuizAttemptsResponse> {
+    const lesson = await this.database.client.lesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        module: { include: { course: true } },
+        quiz: true,
+      },
+    });
+    if (!lesson) throw new NotFoundException('Không tìm thấy bài học.');
+    if (!lesson.quiz) {
+      throw new NotFoundException('Bài học này chưa được cấu hình nội dung Quiz.');
+    }
+
+    this.policy.assertCourseOwner(user, lesson.module.course.ownerId);
+
+    const quizId = lesson.quiz.id;
+    const courseId = lesson.module.courseId;
+
+    const { deletedCount, affectedUserIds } = await this.database.client.$transaction(async (tx) => {
+      const existing = await tx.quizAttempt.findMany({
+        where: { quizId },
+        select: { userId: true },
+        distinct: ['userId'],
+      });
+      const deleted = await tx.quizAttempt.deleteMany({
+        where: { quizId },
+      });
+
+      await tx.lessonProgress.updateMany({
+        where: { lessonId, enrollment: { courseId } },
+        data: { completedAt: null },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'QUIZ_ATTEMPTS_RESET_ALL',
+          resourceType: 'Quiz',
+          resourceId: quizId,
+          requestId,
+          metadata: {
+            lessonId,
+            courseId,
+            deletedCount: deleted.count,
+            affectedStudents: existing.length,
+          },
+        },
+      });
+
+      return {
+        deletedCount: deleted.count,
+        affectedUserIds: existing.map((e) => e.userId),
+      };
+    });
+
+    for (const uid of affectedUserIds) {
+      const notifTitle = `Đã mở lại lượt làm bài: ${lesson.title}`;
+      const notifContent =
+        'Giảng viên / Phòng Đào tạo đã reset lượt làm bài Quiz cho cả lớp. Bạn có thể vào làm lại bài kiểm tra.';
+      await this.database.client.notification.create({
+        data: {
+          userId: uid,
+          title: notifTitle,
+          content: notifContent,
+          type: 'QUIZ_RESET',
+          link: `/courses/${courseId}`,
+        },
+      });
+      void this.realtime?.emitToUser(uid, 'NOTIFICATION_NEW', {
+        title: notifTitle,
+        content: notifContent,
+      });
+    }
+
+    return {
+      quizId,
+      lessonId,
+      studentId: null,
+      deletedCount,
+    };
   }
 
   private mapAttemptView(
@@ -459,9 +872,15 @@ export class QuizzesService {
       submittedAt: Date | null;
       score: number | null;
       passed: boolean;
+      violationCount?: number;
+      autoSubmittedByAntiCheat?: boolean;
     },
     quiz: {
       id: string;
+      shuffleQuestions?: boolean;
+      shuffleOptions?: boolean;
+      requireFullscreen?: boolean;
+      maxViolations?: number;
       questions: Array<{
         id: string;
         prompt: string;
@@ -476,6 +895,11 @@ export class QuizzesService {
     },
     answersMap: Record<string, string>,
   ): QuizAttemptView {
+    const orderedQuestions =
+      quiz.shuffleQuestions !== false
+        ? seededShuffle(quiz.questions, `q:${attempt.id}`)
+        : quiz.questions;
+
     return {
       id: attempt.id,
       quizId: quiz.id,
@@ -486,18 +910,28 @@ export class QuizzesService {
       submittedAt: attempt.submittedAt?.toISOString() ?? null,
       score: attempt.score,
       passed: attempt.passed,
+      violationCount: attempt.violationCount ?? 0,
+      maxViolations: quiz.maxViolations ?? 3,
+      requireFullscreen: quiz.requireFullscreen ?? true,
+      autoSubmittedByAntiCheat: attempt.autoSubmittedByAntiCheat ?? false,
       answers: answersMap,
-      questions: quiz.questions.map((q) => ({
-        id: q.id,
-        prompt: q.prompt,
-        position: q.position,
-        points: q.points,
-        options: q.options.map((o) => ({
-          id: o.id,
-          content: o.content,
-          position: o.position,
-        })),
-      })),
+      questions: orderedQuestions.map((q, qIdx) => {
+        const orderedOptions =
+          quiz.shuffleOptions !== false
+            ? seededShuffle(q.options, `opt:${attempt.id}:${q.id}`)
+            : q.options;
+        return {
+          id: q.id,
+          prompt: q.prompt,
+          position: qIdx + 1,
+          points: q.points,
+          options: orderedOptions.map((o, oIdx) => ({
+            id: o.id,
+            content: o.content,
+            position: oIdx + 1,
+          })),
+        };
+      }),
     };
   }
 }

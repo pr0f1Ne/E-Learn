@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
   AcademicAnnouncementView,
   AnnouncementCategory,
@@ -7,10 +7,14 @@ import type {
   CreateAnnouncementInput,
 } from '@learnflow/contracts';
 import { DatabaseService } from '../database/database.service.js';
+import { RealtimeService } from '../notifications/realtime.service.js';
 
 @Injectable()
 export class AnnouncementsService {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly database: DatabaseService,
+    @Optional() @Inject(RealtimeService) private readonly realtime?: RealtimeService,
+  ) {}
 
   async listAnnouncements(category?: AnnouncementCategory): Promise<AnnouncementListResponse> {
     const items = await this.database.client.academicAnnouncement.findMany({
@@ -67,7 +71,7 @@ export class AnnouncementsService {
       return announcement;
     });
 
-    return {
+    const view: AcademicAnnouncementView = {
       id: created.id,
       title: created.title,
       summary: created.summary,
@@ -76,6 +80,10 @@ export class AnnouncementsService {
       pinned: created.pinned,
       publishedAt: created.publishedAt.toISOString(),
     };
+    if (view.pinned) {
+      void this.realtime?.broadcast('ANNOUNCEMENT_PINNED', view);
+    }
+    return view;
   }
 
   async deleteAnnouncement(

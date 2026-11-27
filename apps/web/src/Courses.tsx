@@ -4,9 +4,11 @@ import type {
   ApiError,
   AuthSessionResponse,
   CourseSummary,
+  EnrollmentSummary,
   SemesterView,
 } from '@learnflow/contracts';
 import { CourseDetail } from './CourseDetail';
+import { LearningPlayer } from './LearningPlayer';
 
 export function formatClassSchedule(course: CourseSummary): string {
   if (!course.dayOfWeek || !course.startPeriod || !course.endPeriod) {
@@ -23,8 +25,9 @@ export function Courses({
   session: AuthSessionResponse | null;
   onBack: () => void;
 }) {
-  const instructor = session?.user.role === 'INSTRUCTOR';
+  const isStaff = session?.user.role === 'INSTRUCTOR' || session?.user.role === 'ADMIN';
   const [courses, setCourses] = useState<CourseSummary[]>([]);
+  const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
   const [semesters, setSemesters] = useState<SemesterView[]>([]);
   const [query, setQuery] = useState('');
   const [term, setTerm] = useState('');
@@ -48,15 +51,22 @@ export function Courses({
     setLoading(true);
     setError('');
     try {
-      const url = instructor
+      const url = isStaff
         ? '/api/v1/courses/mine'
         : `/api/v1/courses?q=${encodeURIComponent(term)}`;
-      const [response, semRes] = await Promise.all([
+      const [response, semRes, enrollRes] = await Promise.all([
         fetch(url, { credentials: 'include' }),
         fetch('/api/v1/semesters', { credentials: 'include' }),
+        session?.user.role === 'STUDENT'
+          ? fetch('/api/v1/courses/enrollments/mine', { credentials: 'include' })
+          : Promise.resolve(null),
       ]);
       if (!response.ok) throw new Error('Không thể tải danh sách khóa học.');
       setCourses((await response.json()) as CourseSummary[]);
+      if (enrollRes && enrollRes.ok) {
+        const myEnrollments = (await enrollRes.json()) as EnrollmentSummary[];
+        setEnrolledIds(new Set(myEnrollments.map((item) => item.courseId)));
+      }
       if (semRes.ok) {
         const semList = (await semRes.json()) as SemesterView[];
         setSemesters(semList);
@@ -70,7 +80,7 @@ export function Courses({
     } finally {
       setLoading(false);
     }
-  }, [instructor, term, semesterId]);
+  }, [isStaff, session?.user.role, term, semesterId]);
 
   useEffect(() => {
     void load();
@@ -121,17 +131,52 @@ export function Courses({
     ARCHIVED: 'Đã lưu trữ',
     SUSPENDED: 'Đã tạm ngưng',
   };
-  if (selected)
-    return <CourseDetail courseId={selected} session={session} onBack={() => setSelected(null)} />;
+  if (selected) {
+    if (session && (isStaff || enrolledIds.has(selected))) {
+      return (
+        <LearningPlayer
+          courseId={selected}
+          session={session}
+          onBack={() => {
+            setSelected(null);
+            void load();
+          }}
+        />
+      );
+    }
+    return (
+      <CourseDetail
+        courseId={selected}
+        session={session}
+        onBack={() => {
+          setSelected(null);
+          void load();
+        }}
+      />
+    );
+  }
   return (
     <section className="courses-page">
       <div className="courses-heading">
         <div>
-          <p className="eyebrow">LEARNFLOW · {instructor ? 'GIẢNG VIÊN' : 'DANH MỤC ĐÀO TẠO'}</p>
-          <h1>{instructor ? 'Quản lý Lớp học phần phụ trách' : 'Danh mục Lớp học phần mở trong kỳ'}</h1>
+          <p className="eyebrow">
+            LEARNFLOW ·{' '}
+            {session?.user.role === 'ADMIN'
+              ? 'PHÒNG ĐÀO TẠO (ADMIN)'
+              : isStaff
+                ? 'GIẢNG VIÊN'
+                : 'DANH MỤC ĐÀO TẠO'}
+          </p>
+          <h1>
+            {session?.user.role === 'ADMIN'
+              ? 'Quản lý Toàn bộ Lớp học phần'
+              : isStaff
+                ? 'Quản lý Lớp học phần phụ trách'
+                : 'Danh mục Lớp học phần mở trong kỳ'}
+          </h1>
           <p>
-            {instructor
-              ? 'Thiết lập thông tin tín chỉ, lịch học, giảng đường và nội dung học liệu cho các lớp học phần bạn phụ trách.'
+            {isStaff
+              ? 'Truy cập không gian UET Courses (Announcements, Attendance, Quizzes, Assignments, People, Files) và thiết lập học liệu cho lớp học phần.'
               : 'Tra cứu mã lớp học phần, số tín chỉ, giảng viên giảng dạy, thời khóa biểu và giảng đường.'}
           </p>
         </div>
@@ -139,7 +184,7 @@ export function Courses({
           ← Quay lại
         </button>
       </div>
-      {instructor ? (
+      {isStaff ? (
         <form className="course-form" onSubmit={(event) => void create(event)}>
           <h2>Tạo bản nháp khóa học / Lớp học phần</h2>
           <div className="portal-form-row">
@@ -320,7 +365,7 @@ export function Courses({
         <div className="course-empty">
           <h2>Chưa có lớp học phần</h2>
           <p>
-            {instructor
+            {isStaff
               ? 'Hãy tạo bản nháp đầu tiên của bạn.'
               : 'Chưa tìm thấy lớp học phần được xuất bản phù hợp.'}
           </p>

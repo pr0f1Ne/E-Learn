@@ -8,6 +8,7 @@ import {
   Headers,
   Inject,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Query,
@@ -31,6 +32,7 @@ import type {
 import { Prisma } from '@learnflow/db';
 import type { Request } from 'express';
 import { AuthService, sessionToken } from '../auth/auth.service.js';
+import { CurriculumService } from '../curriculum/curriculum.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { validatePublish } from './publish-validation.js';
 import { validateClassRegistration } from './registration-rules.js';
@@ -42,6 +44,7 @@ export class CoursesController {
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(MediaService) private readonly media: MediaService,
+    @Optional() @Inject(CurriculumService) private readonly curriculum?: CurriculumService,
   ) {}
 
   @Get()
@@ -73,16 +76,19 @@ export class CoursesController {
 
   @Get('mine')
   async mine(@Req() request: Request): Promise<CourseSummary[]> {
-    const user = await this.auth.requireRole(sessionToken(request.headers.cookie), ['INSTRUCTOR']);
+    const user = await this.auth.requireRole(sessionToken(request.headers.cookie), [
+      'INSTRUCTOR',
+      'ADMIN',
+    ]);
     const courses = await this.database.client.course.findMany({
-      where: { ownerId: user.id },
+      ...(user.role === 'ADMIN' ? {} : { where: { ownerId: user.id } }),
       include: {
         owner: { select: { fullName: true, email: true } },
         semester: { select: { code: true, name: true } },
         _count: { select: { enrollments: { where: { status: 'ACTIVE' } } } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      take: 50,
+      take: 100,
     });
     return courses.map(toSummary);
   }
@@ -135,8 +141,8 @@ export class CoursesController {
     @Body() body: unknown,
   ): Promise<CourseSummary> {
     const session = await this.auth.authenticate(sessionToken(request.headers.cookie));
-    if (session.user.role !== 'INSTRUCTOR')
-      throw new ForbiddenException('Chỉ giảng viên được tạo khóa học.');
+    if (session.user.role !== 'INSTRUCTOR' && session.user.role !== 'ADMIN')
+      throw new ForbiddenException('Chỉ quản trị viên hoặc giảng viên được tạo khóa học.');
     this.auth.assertCsrf(session.csrfHash, csrf);
     const parsed = createCourseSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException('Thông tin khóa học không hợp lệ.');
@@ -282,6 +288,17 @@ export class CoursesController {
           throw new ConflictException(violation);
         }
 
+        // Quy tắc 5 (CN8 - UET): Kiểm tra học phần tiên quyết trong khung chương trình đào tạo
+        if (this.curriculum) {
+          const prereqViolation = await this.curriculum.checkPrerequisitesForCourse(
+            session.user.id,
+            course.course_code,
+          );
+          if (prereqViolation) {
+            throw new ConflictException(prereqViolation);
+          }
+        }
+
         const lessons = await tx.lesson.findMany({
           where: { module: { courseId }, required: true },
           select: { id: true },
@@ -388,8 +405,10 @@ export class CoursesController {
     if (!course) throw new NotFoundException('Không tìm thấy khóa học.');
     if (course.status !== 'PUBLISHED') {
       const user = await this.auth.authenticate(sessionToken(request.headers.cookie));
-      if (user.user.role !== 'INSTRUCTOR' || user.user.id !== course.ownerId)
-        throw new NotFoundException('Không tìm thấy khóa học.');
+      const allowed =
+        user.user.role === 'ADMIN' ||
+        (user.user.role === 'INSTRUCTOR' && user.user.id === course.ownerId);
+      if (!allowed) throw new NotFoundException('Không tìm thấy khóa học.');
     }
     return {
       ...toSummary(course),
@@ -412,16 +431,19 @@ export class CoursesController {
     const session = await this.auth.authenticate(sessionToken(request.headers.cookie));
     this.auth.assertCsrf(session.csrfHash, csrf);
     if (!isUuid(courseId)) throw new NotFoundException('Không tìm thấy khóa học.');
-    if (session.user.role !== 'INSTRUCTOR')
-      throw new ForbiddenException('Chỉ giảng viên được tải học liệu.');
+    if (session.user.role !== 'INSTRUCTOR' && session.user.role !== 'ADMIN')
+      throw new ForbiddenException('Chỉ quản trị viên hoặc giảng viên được tải học liệu.');
     const parsed = initiateMediaUploadSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException('Thông tin tệp không hợp lệ.');
     const course = await this.database.client.course.findFirst({
-      where: { id: courseId, ownerId: session.user.id, status: 'DRAFT' },
-      select: { id: true },
+      where: {
+        id: courseId,
+        ...(session.user.role === 'ADMIN' ? {} : { ownerId: session.user.id }),
+      },
+      select: { id: true, ownerId: true },
     });
-    if (!course) throw new NotFoundException('Không tìm thấy khóa học nháp của bạn.');
-    return this.media.createUpload(session.user.id, courseId, parsed.data);
+    if (!course) throw new NotFoundException('Không tìm thấy khóa học của bạn.');
+    return this.media.createUpload(course.ownerId, courseId, parsed.data);
   }
 
   @Post(':courseId/media/:assetId/complete')
@@ -435,10 +457,16 @@ export class CoursesController {
     this.auth.assertCsrf(session.csrfHash, csrf);
     if (!isUuid(courseId) || !isUuid(assetId))
       throw new NotFoundException('Không tìm thấy học liệu.');
-    if (session.user.role !== 'INSTRUCTOR')
+    if (session.user.role !== 'INSTRUCTOR' && session.user.role !== 'ADMIN')
       throw new ForbiddenException('Bạn không có quyền tải học liệu.');
     try {
-      await this.media.completeUpload(assetId, session.user.id, courseId);
+      const targetCourse = await this.database.client.course.findUnique({
+        where: { id: courseId },
+        select: { ownerId: true },
+      });
+      const effectiveOwnerId =
+        session.user.role === 'ADMIN' && targetCourse ? targetCourse.ownerId : session.user.id;
+      await this.media.completeUpload(assetId, effectiveOwnerId, courseId);
     } catch (error) {
       if (error instanceof Error && error.message === 'ASSET_NOT_FOUND')
         throw new NotFoundException('Không tìm thấy học liệu.');
@@ -459,9 +487,14 @@ export class CoursesController {
   ): Promise<MediaAssetStatus> {
     const session = await this.auth.requireRole(sessionToken(request.headers.cookie), [
       'INSTRUCTOR',
+      'ADMIN',
     ]);
     const asset = await this.database.client.mediaAsset.findFirst({
-      where: { id: assetId, courseId, ownerId: session.id },
+      where: {
+        id: assetId,
+        courseId,
+        ...(session.role === 'ADMIN' ? {} : { ownerId: session.id }),
+      },
       select: { id: true, kind: true, status: true, sizeBytes: true, mimeType: true },
     });
     if (!asset) throw new NotFoundException('Không tìm thấy học liệu.');
@@ -487,9 +520,10 @@ export class CoursesController {
       >`SELECT owner_id, status FROM courses WHERE id = ${courseId}::uuid FOR UPDATE`;
       const course = locked[0];
       if (!course) throw new NotFoundException('Không tìm thấy khóa học.');
-      if (session.user.role !== 'INSTRUCTOR' || course.owner_id !== session.user.id)
+      if (session.user.role !== 'ADMIN' && (session.user.role !== 'INSTRUCTOR' || course.owner_id !== session.user.id))
         throw new ForbiddenException('Bạn không sở hữu khóa học này.');
-      if (course.status !== 'DRAFT') throw new ConflictException('Chỉ có thể sửa khóa nháp.');
+      if (course.status !== 'DRAFT' && course.status !== 'PUBLISHED')
+        throw new ConflictException('Chỉ có thể sửa khóa học đang hoạt động hoặc nháp.');
       const lesson = await tx.lesson.findFirst({
         where: { id: lessonId, module: { courseId } },
         select: { id: true, type: true },
@@ -500,7 +534,12 @@ export class CoursesController {
       if (lesson.type === 'VIDEO' && !parsed.data.durationSec)
         throw new UnprocessableEntityException('Video cần thời lượng tính bằng giây.');
       const asset = await tx.mediaAsset.findFirst({
-        where: { id: parsed.data.assetId, courseId, ownerId: session.user.id, status: 'READY' },
+        where: {
+          id: parsed.data.assetId,
+          courseId,
+          ...(session.user.role === 'ADMIN' ? {} : { ownerId: session.user.id }),
+          status: 'READY',
+        },
         select: { id: true, kind: true },
       });
       if (!asset || asset.kind !== lesson.type)
@@ -541,13 +580,10 @@ export class CoursesController {
       >`SELECT owner_id, status FROM courses WHERE id = ${courseId}::uuid FOR UPDATE`;
       const course = locked[0];
       if (!course) throw new NotFoundException('Không tìm thấy khóa học.');
-      if (session.user.role !== 'INSTRUCTOR' || session.user.id !== course.owner_id)
+      if (session.user.role !== 'ADMIN' && (session.user.role !== 'INSTRUCTOR' || session.user.id !== course.owner_id))
         throw new ForbiddenException('Bạn không sở hữu khóa học này.');
-      if (course.status !== 'DRAFT')
-        throw new ConflictException('Chỉ có thể sửa nội dung khóa nháp.');
-      const enrollmentCount = await tx.enrollment.count({ where: { courseId, status: 'ACTIVE' } });
-      if (enrollmentCount)
-        throw new ConflictException('Cấu trúc khóa học đã được khóa sau khi có học viên đăng ký.');
+      if (course.status !== 'DRAFT' && course.status !== 'PUBLISHED')
+        throw new ConflictException('Chỉ có thể sửa nội dung khóa học đang hoạt động hoặc nháp.');
       const last = await tx.courseModule.aggregate({
         where: { courseId },
         _max: { position: true },
@@ -581,7 +617,7 @@ export class CoursesController {
           },
         },
       });
-      if (session.user.role !== 'INSTRUCTOR' || course.ownerId !== session.user.id)
+      if (session.user.role !== 'ADMIN' && (session.user.role !== 'INSTRUCTOR' || course.ownerId !== session.user.id))
         throw new ForbiddenException('Bạn không sở hữu khóa học này.');
       if (course.status !== 'DRAFT')
         throw new ConflictException('Chỉ có thể xuất bản khóa học nháp.');
@@ -656,13 +692,10 @@ export class CoursesController {
       >`SELECT owner_id, status FROM courses WHERE id = ${courseId}::uuid FOR UPDATE`;
       const course = locked[0];
       if (!course) throw new NotFoundException('Không tìm thấy khóa học.');
-      if (session.user.role !== 'INSTRUCTOR' || session.user.id !== course.owner_id)
+      if (session.user.role !== 'ADMIN' && (session.user.role !== 'INSTRUCTOR' || session.user.id !== course.owner_id))
         throw new ForbiddenException('Bạn không sở hữu khóa học này.');
-      if (course.status !== 'DRAFT')
-        throw new ConflictException('Chỉ có thể sửa nội dung khóa nháp.');
-      const enrollmentCount = await tx.enrollment.count({ where: { courseId, status: 'ACTIVE' } });
-      if (enrollmentCount)
-        throw new ConflictException('Cấu trúc khóa học đã được khóa sau khi có học viên đăng ký.');
+      if (course.status !== 'DRAFT' && course.status !== 'PUBLISHED')
+        throw new ConflictException('Chỉ có thể sửa nội dung khóa học đang hoạt động hoặc nháp.');
       const module = await tx.courseModule.findFirst({
         where: { id: moduleId, courseId },
         select: { id: true },

@@ -18,10 +18,9 @@ describe('PolicyService ownership', () => {
     expect(() => policy.assertCourseOwner(instructor, 'instructor-2')).toThrow(ForbiddenException);
   });
 
-  it('does not let an admin silently bypass course ownership', () => {
-    expect(() => policy.assertCourseOwner({ ...instructor, role: 'ADMIN' }, instructor.id)).toThrow(
-      ForbiddenException,
-    );
+  it('allows an admin superset permissions across all courses (ADMIN > INSTRUCTOR)', () => {
+    expect(() => policy.assertCourseOwner({ ...instructor, id: 'admin-1', role: 'ADMIN' }, 'instructor-1')).not.toThrow();
+    expect(() => policy.assertCourseOwner({ ...instructor, id: 'admin-1', role: 'ADMIN' }, 'instructor-2')).not.toThrow();
   });
 
   it('allows a student to access only their enrollment', () => {

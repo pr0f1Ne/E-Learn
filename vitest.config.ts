@@ -11,5 +11,6 @@ export default defineConfig({
       '**/*.e2e.spec.ts',
     ],
     environment: 'node',
+    maxWorkers: 2,
   },
 });

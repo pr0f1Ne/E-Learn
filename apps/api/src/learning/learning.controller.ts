@@ -34,7 +34,7 @@ export class LearningController {
     @Param('lessonId') lessonId: string,
     @Req() request: Request,
   ): Promise<PlaybackResponse> {
-    const user = await this.auth.requireRole(sessionToken(request.headers.cookie), ['STUDENT']);
+    const { user } = await this.auth.authenticate(sessionToken(request.headers.cookie));
     const lesson = await this.database.client.lesson.findFirst({
       where: { id: lessonId },
       include: {
@@ -44,21 +44,27 @@ export class LearningController {
     });
     if (!lesson || (lesson.type !== 'VIDEO' && lesson.type !== 'PDF'))
       throw new NotFoundException('Không tìm thấy học liệu.');
-    if (lesson.module.course.status === 'SUSPENDED')
-      throw new ForbiddenException('Khóa học đang bị tạm ngưng.');
-    if (!['PUBLISHED', 'ARCHIVED'].includes(lesson.module.course.status))
-      throw new NotFoundException('Không tìm thấy học liệu.');
-    const enrolled = await this.database.client.enrollment.findFirst({
-      where: { userId: user.id, courseId: lesson.module.courseId, status: 'ACTIVE' },
-      select: { id: true },
-    });
+
+    const isCourseManager =
+      user.role === 'ADMIN' ||
+      (user.role === 'INSTRUCTOR' && lesson.module.course.ownerId === user.id);
+
+    if (!isCourseManager) {
+      if (lesson.module.course.status === 'SUSPENDED')
+        throw new ForbiddenException('Khóa học đang bị tạm ngưng.');
+      if (!['PUBLISHED', 'ARCHIVED'].includes(lesson.module.course.status))
+        throw new NotFoundException('Không tìm thấy học liệu.');
+      const enrolled = await this.database.client.enrollment.findFirst({
+        where: { userId: user.id, courseId: lesson.module.courseId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (!enrolled) {
+        throw new NotFoundException('Học liệu chưa sẵn sàng hoặc bạn không có quyền truy cập.');
+      }
+    }
+
     const asset = lesson.activeVersion?.mediaAsset;
-    if (
-      !enrolled ||
-      !asset ||
-      asset.status !== 'READY' ||
-      asset.courseId !== lesson.module.courseId
-    ) {
+    if (!asset || asset.status !== 'READY' || asset.courseId !== lesson.module.courseId) {
       throw new NotFoundException('Học liệu chưa sẵn sàng hoặc bạn không có quyền truy cập.');
     }
     return this.media.createPlayback(asset, lesson.activeVersion?.durationSec ?? null);

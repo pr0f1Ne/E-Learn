@@ -26,10 +26,12 @@ export function CourseDetail({
   courseId,
   session,
   onBack,
+  embedded = false,
 }: {
   courseId: string;
   session: AuthSessionResponse | null;
   onBack: () => void;
+  embedded?: boolean;
 }) {
   const [course, setCourse] = useState<CourseDetailData | null>(null);
   const [error, setError] = useState('');
@@ -51,7 +53,9 @@ export function CourseDetail({
     title: string;
   } | null>(null);
   const [showGradebook, setShowGradebook] = useState(false);
-  const canEdit = session?.user.role === 'INSTRUCTOR' && course?.status === 'DRAFT';
+  const canEdit =
+    (session?.user.role === 'INSTRUCTOR' || session?.user.role === 'ADMIN') &&
+    (course?.status === 'DRAFT' || course?.status === 'PUBLISHED');
   const canViewGradebook =
     session?.user.role === 'INSTRUCTOR' || session?.user.role === 'ADMIN';
 
@@ -219,11 +223,33 @@ export function CourseDetail({
     }
   }
 
+  async function changeStatus(status: 'PUBLISHED' | 'ARCHIVED' | 'SUSPENDED') {
+    if (!session) return;
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/v1/courses/${courseId}/status`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
+        body: JSON.stringify({ status }),
+      });
+      if (!response.ok) throw new Error(((await response.json()) as ApiError).message);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Không thể đổi trạng thái lớp học phần.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <section className="courses-page">
-      <button className="switch-button" type="button" onClick={onBack}>
-        ← Danh sách khóa học
-      </button>
+    <section className={embedded ? 'courses-page-embedded' : 'courses-page'}>
+      {!embedded && (
+        <button className="switch-button" type="button" onClick={onBack}>
+          ← Danh sách khóa học
+        </button>
+      )}
       {loading && <p role="status">Đang tải khóa học…</p>}
       {error && (
         <p className="form-error" role="alert">
@@ -264,17 +290,19 @@ export function CourseDetail({
                 </span>
               </div>
             </div>
-            {canViewGradebook && (
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => setShowGradebook((prev) => !prev)}
-              >
-                {showGradebook ? 'Ẩn Sổ điểm lớp' : '📊 Xem Sổ điểm Lớp học phần'}
-              </button>
-            )}
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {canViewGradebook && !embedded && (
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => setShowGradebook((prev) => !prev)}
+                >
+                  {showGradebook ? 'Ẩn Sổ điểm lớp' : '📊 Xem Sổ điểm Lớp học phần'}
+                </button>
+              )}
+            </div>
           </div>
-          {showGradebook && canViewGradebook && (
+          {showGradebook && canViewGradebook && !embedded && (
             <CourseGradebook courseId={course.id} onClose={() => setShowGradebook(false)} />
           )}
           <div className="course-form">
@@ -494,14 +522,52 @@ export function CourseDetail({
                   {uploadStatus && <p role="status">{uploadStatus}</p>}
                 </form>
               )}
-              <button
-                className="primary-button"
-                type="button"
-                disabled={saving}
-                onClick={() => void publish()}
-              >
-                Xuất bản khóa học
-              </button>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '12px' }}>
+                {course.status === 'DRAFT' && (
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void publish()}
+                  >
+                    Xuất bản khóa học
+                  </button>
+                )}
+                {session?.user.role === 'ADMIN' && course.status !== 'PUBLISHED' && (
+                  <button
+                    className="switch-button"
+                    style={{ margin: 0 }}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void changeStatus('PUBLISHED')}
+                  >
+                    ✓ Kích hoạt / Xuất bản (Admin)
+                  </button>
+                )}
+                {session?.user.role === 'ADMIN' && course.status !== 'SUSPENDED' && (
+                  <button
+                    className="switch-button"
+                    style={{ margin: 0, color: '#dc2626' }}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void changeStatus('SUSPENDED')}
+                  >
+                    ⏸ Tạm ngưng lớp (Admin)
+                  </button>
+                )}
+                {(session?.user.role === 'ADMIN' || session?.user.role === 'INSTRUCTOR') &&
+                  course.status === 'PUBLISHED' && (
+                    <button
+                      className="switch-button"
+                      style={{ margin: 0 }}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void changeStatus('ARCHIVED')}
+                    >
+                      📦 Lưu trữ lớp học phần
+                    </button>
+                  )}
+              </div>
             </>
           )}
         </>

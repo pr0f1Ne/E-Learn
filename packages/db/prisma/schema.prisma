@@ -62,6 +62,42 @@ enum AnnouncementCategory {
   THONG_BAO_CHUNG
 }
 
+enum TuitionInvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum PaymentTransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  EXPIRED
+}
+
+enum KnowledgeBlock {
+  GENERAL_EDUCATION
+  FOUNDATION
+  CORE_MAJOR
+  ELECTIVE_MAJOR
+  GRADUATION
+}
+
+enum ProctorEventType {
+  TAB_HIDDEN
+  WINDOW_BLUR
+  FULLSCREEN_EXIT
+  COPY_PASTE_BLOCKED
+  DEVTOOLS_SHORTCUT
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  EXCUSED
+  ABSENT
+}
+
 model User {
   id                    String                 @id @default(uuid()) @db.Uuid
   email                 String                 @unique @db.VarChar(320)
@@ -83,21 +119,33 @@ model User {
   assignmentSubmissions AssignmentSubmission[]
   notifications         Notification[]
   announcements         AcademicAnnouncement[]
+  tuitionInvoices           TuitionInvoice[]
+  tuitionPayments           TuitionPayment[]
+  proctorEvents             QuizProctorEvent[]
+  courseAnnouncements       CourseAnnouncement[]
+  courseAnnouncementReplies CourseAnnouncementReply[]
+  courseDiscussions         CourseDiscussion[]
+  courseDiscussionPosts     CourseDiscussionPost[]
+  studentCourseNotes        StudentCourseNote[]
+  attendanceSessionsCreated AttendanceSession[]       @relation("AttendanceCreator")
+  attendanceRecords         AttendanceRecord[]
 
   @@map("users")
 }
 
 model Semester {
-  id               String    @id @default(uuid()) @db.Uuid
-  code             String    @unique @db.VarChar(32)
-  name             String    @db.VarChar(160)
-  isCurrent        Boolean   @default(false) @map("is_current")
-  registrationOpen Boolean   @default(true) @map("registration_open")
-  startDate        DateTime? @map("start_date") @db.Timestamptz
-  endDate          DateTime? @map("end_date") @db.Timestamptz
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  id               String           @id @default(uuid()) @db.Uuid
+  code             String           @unique @db.VarChar(32)
+  name             String           @db.VarChar(160)
+  isCurrent        Boolean          @default(false) @map("is_current")
+  registrationOpen Boolean          @default(true) @map("registration_open")
+  creditUnitPrice  Int              @default(550000) @map("credit_unit_price")
+  startDate        DateTime?        @map("start_date") @db.Timestamptz
+  endDate          DateTime?        @map("end_date") @db.Timestamptz
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
   courses          Course[]
+  tuitionInvoices  TuitionInvoice[]
 
   @@index([isCurrent])
   @@map("semesters")
@@ -131,15 +179,20 @@ model Course {
   room             String?        @db.VarChar(60)
   semesterId       String?        @map("semester_id") @db.Uuid
   ownerId          String         @map("owner_id") @db.Uuid
-  status           CourseStatus   @default(DRAFT)
-  structureVersion Int            @default(1) @map("structure_version")
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
-  owner            User           @relation("CourseOwner", fields: [ownerId], references: [id])
-  semester         Semester?      @relation(fields: [semesterId], references: [id], onDelete: SetNull)
-  modules          CourseModule[]
-  enrollments      Enrollment[]
-  mediaAssets      MediaAsset[]
+  status              CourseStatus           @default(DRAFT)
+  structureVersion    Int                    @default(1) @map("structure_version")
+  outcomes            Json                   @default("[]")
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+  owner               User                   @relation("CourseOwner", fields: [ownerId], references: [id])
+  semester            Semester?              @relation(fields: [semesterId], references: [id], onDelete: SetNull)
+  modules             CourseModule[]
+  enrollments         Enrollment[]
+  mediaAssets         MediaAsset[]
+  courseAnnouncements CourseAnnouncement[]
+  discussions         CourseDiscussion[]
+  studentNotes        StudentCourseNote[]
+  attendanceSessions  AttendanceSession[]
 
   @@index([status, createdAt])
   @@index([ownerId, status])
@@ -148,14 +201,15 @@ model Course {
 }
 
 model CourseModule {
-  id        String   @id @default(uuid()) @db.Uuid
-  courseId  String   @map("course_id") @db.Uuid
-  title     String   @db.VarChar(240)
+  id        String             @id @default(uuid()) @db.Uuid
+  courseId  String             @map("course_id") @db.Uuid
+  title     String             @db.VarChar(240)
   position  Int
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
-  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  course    Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
   lessons   Lesson[]
+  links     CourseModuleLink[]
 
   @@unique([courseId, position])
   @@map("course_modules")
@@ -207,9 +261,11 @@ model MediaAsset {
   kind        MediaKind
   status      MediaStatus @default(QUARANTINED)
   sizeBytes   BigInt      @map("size_bytes")
-  mimeType    String      @map("mime_type") @db.VarChar(100)
-  checksum    String?     @db.VarChar(64)
-  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  mimeType       String      @map("mime_type") @db.VarChar(100)
+  checksum       String?     @db.VarChar(64)
+  hlsManifestKey String?     @map("hls_manifest_key") @db.VarChar(512)
+  hlsVariants    Json        @default("[]") @map("hls_variants")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz
   owner       User        @relation(fields: [ownerId], references: [id])
   course      Course      @relation(fields: [courseId], references: [id])
@@ -305,16 +361,20 @@ model AuditLog {
 }
 
 model Quiz {
-  id              String         @id @default(uuid()) @db.Uuid
-  lessonId        String         @unique @map("lesson_id") @db.Uuid
-  durationMinutes Int            @default(15) @map("duration_minutes")
-  maxAttempts     Int            @default(3) @map("max_attempts")
-  passScore       Int            @default(80) @map("pass_score")
-  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz
-  lesson          Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  questions       QuizQuestion[]
-  attempts        QuizAttempt[]
+  id                String         @id @default(uuid()) @db.Uuid
+  lessonId          String         @unique @map("lesson_id") @db.Uuid
+  durationMinutes   Int            @default(15) @map("duration_minutes")
+  maxAttempts       Int            @default(3) @map("max_attempts")
+  passScore         Int            @default(80) @map("pass_score")
+  shuffleQuestions  Boolean        @default(true) @map("shuffle_questions")
+  shuffleOptions    Boolean        @default(true) @map("shuffle_options")
+  requireFullscreen Boolean        @default(true) @map("require_fullscreen")
+  maxViolations     Int            @default(3) @map("max_violations")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  lesson            Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  questions         QuizQuestion[]
+  attempts          QuizAttempt[]
 
   @@map("quizzes")
 }
@@ -349,21 +409,24 @@ model QuizOption {
 }
 
 model QuizAttempt {
-  id          String            @id @default(uuid()) @db.Uuid
-  quizId      String            @map("quiz_id") @db.Uuid
-  userId      String            @map("user_id") @db.Uuid
-  attemptNo   Int               @map("attempt_no")
-  status      QuizAttemptStatus @default(IN_PROGRESS)
-  score       Int?
-  passed      Boolean           @default(false)
-  startedAt   DateTime          @default(now()) @map("started_at") @db.Timestamptz
-  deadlineAt  DateTime          @map("deadline_at") @db.Timestamptz
-  submittedAt DateTime?         @map("submitted_at") @db.Timestamptz
-  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz
-  quiz        Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  answers     QuizAttemptAnswer[]
+  id                       String              @id @default(uuid()) @db.Uuid
+  quizId                   String              @map("quiz_id") @db.Uuid
+  userId                   String              @map("user_id") @db.Uuid
+  attemptNo                Int                 @map("attempt_no")
+  status                   QuizAttemptStatus   @default(IN_PROGRESS)
+  score                    Int?
+  passed                   Boolean             @default(false)
+  violationCount           Int                 @default(0) @map("violation_count")
+  autoSubmittedByAntiCheat Boolean             @default(false) @map("auto_submitted_by_anti_cheat")
+  startedAt                DateTime            @default(now()) @map("started_at") @db.Timestamptz
+  deadlineAt               DateTime            @map("deadline_at") @db.Timestamptz
+  submittedAt              DateTime?           @map("submitted_at") @db.Timestamptz
+  createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+  quiz                     Quiz                @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user                     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers                  QuizAttemptAnswer[]
+  proctorEvents            QuizProctorEvent[]
 
   @@unique([quizId, userId, attemptNo])
   @@index([userId, quizId])
@@ -455,4 +518,216 @@ model AcademicAnnouncement {
   @@index([pinned, publishedAt])
   @@index([category, publishedAt])
   @@map("academic_announcements")
+}
+
+model TuitionInvoice {
+  id              String               @id @default(uuid()) @db.Uuid
+  userId          String               @map("user_id") @db.Uuid
+  semesterId      String               @map("semester_id") @db.Uuid
+  invoiceCode     String               @unique @map("invoice_code") @db.VarChar(64)
+  totalCredits    Int                  @default(0) @map("total_credits")
+  creditUnitPrice Int                  @default(550000) @map("credit_unit_price")
+  totalAmount     Int                  @default(0) @map("total_amount")
+  paidAmount      Int                  @default(0) @map("paid_amount")
+  status          TuitionInvoiceStatus @default(UNPAID)
+  dueDate         DateTime?            @map("due_date") @db.Timestamptz
+  paidAt          DateTime?            @map("paid_at") @db.Timestamptz
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  semester        Semester             @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  payments        TuitionPayment[]
+
+  @@unique([userId, semesterId])
+  @@index([semesterId, status])
+  @@map("tuition_invoices")
+}
+
+model TuitionPayment {
+  id              String                   @id @default(uuid()) @db.Uuid
+  invoiceId       String                   @map("invoice_id") @db.Uuid
+  userId          String                   @map("user_id") @db.Uuid
+  transactionRef  String                   @unique @map("transaction_ref") @db.VarChar(64)
+  amount          Int
+  bankBin         String                   @default("970418") @map("bank_bin") @db.VarChar(16)
+  bankName        String                   @default("BIDV") @map("bank_name") @db.VarChar(64)
+  accountNo       String                   @default("21510001234567") @map("account_no") @db.VarChar(32)
+  accountName     String                   @default("TRUONG DAI HOC CONG NGHE DHQGHN") @map("account_name") @db.VarChar(160)
+  transferContent String                   @map("transfer_content") @db.VarChar(160)
+  qrImageUrl      String                   @map("qr_image_url") @db.Text
+  status          PaymentTransactionStatus @default(PENDING)
+  paidAt          DateTime?                @map("paid_at") @db.Timestamptz
+  webhookPayload  Json?                    @map("webhook_payload")
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
+  invoice         TuitionInvoice           @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, status])
+  @@index([userId, createdAt])
+  @@map("tuition_payments")
+}
+
+model CurriculumProgram {
+  id                   String             @id @default(uuid()) @db.Uuid
+  code                 String             @unique @db.VarChar(32)
+  majorCode            String             @map("major_code") @db.VarChar(32)
+  name                 String             @db.VarChar(200)
+  totalCreditsRequired Int                @default(135) @map("total_credits_required")
+  description          String             @default("") @db.Text
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  courses              CurriculumCourse[]
+
+  @@map("curriculum_programs")
+}
+
+model CurriculumCourse {
+  id                  String            @id @default(uuid()) @db.Uuid
+  programId           String            @map("program_id") @db.Uuid
+  subjectCode         String            @map("subject_code") @db.VarChar(32)
+  title               String            @db.VarChar(240)
+  credits             Int               @default(3)
+  recommendedSemester Int               @default(1) @map("recommended_semester")
+  knowledgeBlock      KnowledgeBlock    @default(CORE_MAJOR) @map("knowledge_block")
+  isMandatory         Boolean           @default(true) @map("is_mandatory")
+  prerequisiteCodes   Json              @default("[]") @map("prerequisite_codes")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  program             CurriculumProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@unique([programId, subjectCode])
+  @@index([programId, recommendedSemester])
+  @@map("curriculum_courses")
+}
+
+model QuizProctorEvent {
+  id         String           @id @default(uuid()) @db.Uuid
+  attemptId  String           @map("attempt_id") @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  eventType  ProctorEventType @map("event_type")
+  details    String           @default("") @db.VarChar(300)
+  occurredAt DateTime         @default(now()) @map("occurred_at") @db.Timestamptz
+  attempt    QuizAttempt      @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId, occurredAt])
+  @@map("quiz_proctor_events")
+}
+
+model AttendanceSession {
+  id          String             @id @default(uuid()) @db.Uuid
+  courseId    String             @map("course_id") @db.Uuid
+  title       String             @db.VarChar(160)
+  sessionDate DateTime           @default(now()) @map("session_date") @db.Timestamptz
+  createdById String             @map("created_by_id") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  course      Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy   User               @relation("AttendanceCreator", fields: [createdById], references: [id])
+  records     AttendanceRecord[]
+
+  @@index([courseId, sessionDate])
+  @@map("attendance_sessions")
+}
+
+model AttendanceRecord {
+  id        String            @id @default(uuid()) @db.Uuid
+  sessionId String            @map("session_id") @db.Uuid
+  studentId String            @map("student_id") @db.Uuid
+  status    AttendanceStatus  @default(PRESENT)
+  note      String            @default("") @db.VarChar(240)
+  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  session   AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student   User              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+  @@index([studentId, status])
+  @@map("attendance_records")
+}
+
+model CourseAnnouncement {
+  id        String                    @id @default(uuid()) @db.Uuid
+  courseId  String                    @map("course_id") @db.Uuid
+  authorId  String                    @map("author_id") @db.Uuid
+  title     String                    @db.VarChar(240)
+  content   String                    @db.Text
+  createdAt DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
+  course    Course                    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  author    User                      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  replies   CourseAnnouncementReply[]
+
+  @@index([courseId, createdAt])
+  @@map("course_announcements")
+}
+
+model CourseAnnouncementReply {
+  id             String             @id @default(uuid()) @db.Uuid
+  announcementId String             @map("announcement_id") @db.Uuid
+  authorId       String             @map("author_id") @db.Uuid
+  content        String             @db.Text
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  announcement   CourseAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  author         User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([announcementId, createdAt])
+  @@map("course_announcement_replies")
+}
+
+model CourseDiscussion {
+  id        String                 @id @default(uuid()) @db.Uuid
+  courseId  String                 @map("course_id") @db.Uuid
+  authorId  String                 @map("author_id") @db.Uuid
+  title     String                 @db.VarChar(240)
+  content   String                 @db.Text
+  pinned    Boolean                @default(false)
+  createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+  course    Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  author    User                   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  posts     CourseDiscussionPost[]
+
+  @@index([courseId, pinned, createdAt])
+  @@map("course_discussions")
+}
+
+model CourseDiscussionPost {
+  id           String           @id @default(uuid()) @db.Uuid
+  discussionId String           @map("discussion_id") @db.Uuid
+  authorId     String           @map("author_id") @db.Uuid
+  content      String           @db.Text
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  discussion   CourseDiscussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  author       User             @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([discussionId, createdAt])
+  @@map("course_discussion_posts")
+}
+
+model CourseModuleLink {
+  id        String       @id @default(uuid()) @db.Uuid
+  moduleId  String       @map("module_id") @db.Uuid
+  title     String       @db.VarChar(240)
+  url       String       @db.VarChar(1000)
+  category  String       @default("EXTERNAL_LINK") @db.VarChar(40)
+  position  Int          @default(1)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  module    CourseModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@index([moduleId, position])
+  @@map("course_module_links")
+}
+
+model StudentCourseNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  content   String   @default("") @db.Text
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@map("student_course_notes")
 }

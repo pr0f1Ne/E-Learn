@@ -1,6 +1,8 @@
 import {
   Body,
   Controller,
+  Delete,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -14,9 +16,13 @@ import {
 import type { Request } from 'express';
 import {
   configureQuizSchema,
+  reportProctorEventSchema,
   saveQuizAnswerSchema,
+  type QuizAttemptsOverviewResponse,
   type QuizAttemptView,
   type QuizResultView,
+  type ReportProctorEventResponse,
+  type ResetQuizAttemptsResponse,
   type StudentQuizView,
 } from '@learnflow/contracts';
 import { AuthService, sessionToken } from '../auth/auth.service.js';
@@ -58,6 +64,63 @@ export class QuizzesController {
   ): Promise<StudentQuizView> {
     const session = await this.authService.authenticate(sessionToken(request.headers.cookie));
     return await this.quizzesService.getStudentQuizView(lessonId, session.user);
+  }
+
+  /**
+   * Giảng viên / Admin: Xem danh sách lượt làm bài của sinh viên trong lớp
+   */
+  @Get('lessons/:lessonId/quiz/attempts')
+  async listQuizAttempts(
+    @Param('lessonId') lessonId: string,
+    @Req() request: Request,
+  ): Promise<QuizAttemptsOverviewResponse> {
+    const session = await this.authService.authenticate(sessionToken(request.headers.cookie));
+    if (!['INSTRUCTOR', 'ADMIN'].includes(session.user.role)) {
+      throw new ForbiddenException('Chỉ giảng viên hoặc quản trị viên được xem lượt làm bài.');
+    }
+    return await this.quizzesService.listQuizAttempts(lessonId, session.user);
+  }
+
+  /**
+   * Giảng viên / Admin: Reset lượt làm bài của một sinh viên cụ thể
+   */
+  @Delete('lessons/:lessonId/quiz/attempts/students/:studentId')
+  async resetStudentAttempts(
+    @Param('lessonId') lessonId: string,
+    @Param('studentId') studentId: string,
+    @Req() request: Request,
+    @Headers('x-csrf-token') csrfToken?: string,
+  ): Promise<ResetQuizAttemptsResponse> {
+    const session = await this.authService.authenticate(sessionToken(request.headers.cookie));
+    if (!['INSTRUCTOR', 'ADMIN'].includes(session.user.role)) {
+      throw new ForbiddenException('Chỉ giảng viên hoặc quản trị viên được reset lượt làm bài.');
+    }
+    this.authService.assertCsrf(session.csrfHash, csrfToken);
+    const requestId = request.headers['x-request-id']?.toString() ?? 'quiz-reset';
+    return await this.quizzesService.resetStudentAttempts(
+      lessonId,
+      studentId,
+      session.user,
+      requestId,
+    );
+  }
+
+  /**
+   * Giảng viên / Admin: Reset lượt làm bài của toàn bộ sinh viên trong lớp
+   */
+  @Delete('lessons/:lessonId/quiz/attempts')
+  async resetAllAttempts(
+    @Param('lessonId') lessonId: string,
+    @Req() request: Request,
+    @Headers('x-csrf-token') csrfToken?: string,
+  ): Promise<ResetQuizAttemptsResponse> {
+    const session = await this.authService.authenticate(sessionToken(request.headers.cookie));
+    if (!['INSTRUCTOR', 'ADMIN'].includes(session.user.role)) {
+      throw new ForbiddenException('Chỉ giảng viên hoặc quản trị viên được reset lượt làm bài.');
+    }
+    this.authService.assertCsrf(session.csrfHash, csrfToken);
+    const requestId = request.headers['x-request-id']?.toString() ?? 'quiz-reset-all';
+    return await this.quizzesService.resetAllAttempts(lessonId, session.user, requestId);
   }
 
   /**
@@ -110,5 +173,28 @@ export class QuizzesController {
     const session = await this.authService.authenticate(sessionToken(request.headers.cookie));
     this.authService.assertCsrf(session.csrfHash, csrfToken);
     return await this.quizzesService.submitQuiz(attemptId, session.user.id);
+  }
+
+  /**
+   * Giám sát phòng thi: Ghi nhận hành vi vi phạm quy chế & tự động thu bài khi chạm ngưỡng
+   */
+  @Post('quiz-attempts/:attemptId/proctor-events')
+  @HttpCode(HttpStatus.OK)
+  async reportProctorEvent(
+    @Param('attemptId') attemptId: string,
+    @Body() body: unknown,
+    @Req() request: Request,
+    @Headers('x-csrf-token') csrfToken?: string,
+  ): Promise<ReportProctorEventResponse> {
+    const session = await this.authService.authenticate(sessionToken(request.headers.cookie));
+    this.authService.assertCsrf(session.csrfHash, csrfToken);
+    const parsed = reportProctorEventSchema.parse(body);
+    const requestId = request.headers['x-request-id']?.toString() ?? 'proctor';
+    return await this.quizzesService.reportProctorEvent(
+      attemptId,
+      session.user.id,
+      parsed,
+      requestId,
+    );
   }
 }

@@ -4,11 +4,19 @@ import type {
   ApiError,
   AuthSessionResponse,
   CourseSummary,
+  CurriculumTreeResponse,
   EnrollmentSummary,
 } from '@learnflow/contracts';
 import { formatClassSchedule } from './Courses';
 
 const MAX_CREDITS = 24;
+
+function extractBaseCode(courseCode?: string): string {
+  if (!courseCode) return '';
+  const cleaned = courseCode.trim().toUpperCase();
+  const idx = cleaned.indexOf('_');
+  return idx > 0 ? cleaned.slice(0, idx) : cleaned;
+}
 
 function schedulesOverlap(
   a: { dayOfWeek?: number | null; startPeriod?: number | null; endPeriod?: number | null },
@@ -29,6 +37,9 @@ export function CourseRegistration({
 }) {
   const [catalog, setCatalog] = useState<CourseSummary[]>([]);
   const [enrolled, setEnrolled] = useState<EnrollmentSummary[]>([]);
+  const [missingPrereqByBaseCode, setMissingPrereqByBaseCode] = useState<
+    Record<string, Array<{ subjectCode: string; title: string }>>
+  >({});
   const [query, setQuery] = useState('');
   const [term, setTerm] = useState('');
   const [loading, setLoading] = useState(true);
@@ -40,14 +51,25 @@ export function CourseRegistration({
     setLoading(true);
     setError('');
     try {
-      const [catRes, enrRes] = await Promise.all([
+      const [catRes, enrRes, currRes] = await Promise.all([
         fetch(`/api/v1/courses?q=${encodeURIComponent(term)}`, { credentials: 'include' }),
         fetch('/api/v1/courses/enrollments/mine', { credentials: 'include' }),
+        fetch('/api/v1/curriculum/CN8', { credentials: 'include' }),
       ]);
       if (!catRes.ok) throw new Error('Không thể tải danh sách lớp học phần mở đăng ký.');
       setCatalog((await catRes.json()) as CourseSummary[]);
       if (enrRes.ok) {
         setEnrolled((await enrRes.json()) as EnrollmentSummary[]);
+      }
+      if (currRes.ok) {
+        const tree = (await currRes.json()) as CurriculumTreeResponse;
+        const map: Record<string, Array<{ subjectCode: string; title: string }>> = {};
+        for (const node of tree.courses) {
+          if (node.missingPrerequisites.length > 0) {
+            map[node.subjectCode.toUpperCase()] = node.missingPrerequisites;
+          }
+        }
+        setMissingPrereqByBaseCode(map);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không thể kết nối đến máy chủ.');
@@ -186,6 +208,9 @@ export function CourseRegistration({
               {catalog.map((course) => {
                 const isEnrolled = enrolledCourseIds.has(course.id);
                 const isFull = (course.enrolledCount ?? 0) >= (course.maxStudents ?? 60);
+                const missingPrereqs = !isEnrolled
+                  ? (missingPrereqByBaseCode[extractBaseCode(course.courseCode)] ?? [])
+                  : [];
                 const conflictItem = !isEnrolled
                   ? enrolled.find(
                       (e) =>
@@ -215,6 +240,13 @@ export function CourseRegistration({
                     <td>
                       {isEnrolled ? (
                         <span className="portal-status-active">✓ Đã đăng ký</span>
+                      ) : missingPrereqs.length > 0 ? (
+                        <span
+                          className="portal-status-conflict"
+                          title={missingPrereqs.map((m) => `${m.subjectCode}: ${m.title}`).join(', ')}
+                        >
+                          🔒 Thiếu tiên quyết ({missingPrereqs.map((m) => m.subjectCode).join(', ')})
+                        </span>
                       ) : conflictItem ? (
                         <span className="portal-status-conflict">
                           ⚠ Trùng lịch ({conflictItem.courseCode})
@@ -240,7 +272,12 @@ export function CourseRegistration({
                           type="button"
                           className="primary-button"
                           style={{ padding: '6px 14px', fontSize: '12px' }}
-                          disabled={busyId === course.id || isFull || Boolean(conflictItem)}
+                          disabled={
+                            busyId === course.id ||
+                            isFull ||
+                            Boolean(conflictItem) ||
+                            missingPrereqs.length > 0
+                          }
                           onClick={() => void handleEnroll(course)}
                         >
                           {busyId === course.id ? 'Đang xử lý…' : 'Đăng ký'}

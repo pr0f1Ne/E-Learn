@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   ConfigureAssignmentInput,
@@ -13,12 +14,14 @@ import type {
 } from '@learnflow/contracts';
 import { DatabaseService } from '../database/database.service.js';
 import { PolicyService } from '../auth/policy.service.js';
+import { RealtimeService } from '../notifications/realtime.service.js';
 
 @Injectable()
 export class AssignmentsService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(PolicyService) private readonly policy: PolicyService,
+    @Optional() @Inject(RealtimeService) private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -227,7 +230,7 @@ export class AssignmentsService {
       });
 
       // Tạo thông báo in-app cho giảng viên
-      await tx.notification.create({
+      const createdNotif = await tx.notification.create({
         data: {
           userId: course.ownerId,
           title: 'Học viên nộp bài tập mới',
@@ -235,6 +238,12 @@ export class AssignmentsService {
           type: 'ASSIGNMENT_SUBMISSION',
           link: `/courses/${course.id}`,
         },
+      });
+      void this.realtime?.emitToUser(course.ownerId, 'NOTIFICATION_NEW', {
+        id: createdNotif.id,
+        title: createdNotif.title,
+        content: createdNotif.content,
+        type: createdNotif.type,
       });
 
       return {
@@ -339,7 +348,7 @@ export class AssignmentsService {
       });
 
       // Thông báo in-app cho học viên
-      await tx.notification.create({
+      const gradedNotif = await tx.notification.create({
         data: {
           userId: submission.userId,
           title: 'Bài tập của bạn đã được chấm điểm',
@@ -347,6 +356,12 @@ export class AssignmentsService {
           type: 'ASSIGNMENT_GRADED',
           link: `/courses/${course.id}`,
         },
+      });
+      void this.realtime?.emitToUser(submission.userId, 'NOTIFICATION_NEW', {
+        id: gradedNotif.id,
+        title: gradedNotif.title,
+        content: gradedNotif.content,
+        type: gradedNotif.type,
       });
 
       return {

@@ -19,6 +19,8 @@ import { AcademicProfile } from './AcademicProfile';
 import { CourseRegistration } from './CourseRegistration';
 import { Timetable } from './Timetable';
 import { StudentTranscript } from './StudentTranscript';
+import { TuitionPortal } from './TuitionPortal';
+import { CurriculumTree } from './CurriculumTree';
 
 type AuthMode = 'login' | 'register';
 type PortalSection =
@@ -29,6 +31,8 @@ type PortalSection =
   | 'timetable'
   | 'my-learning'
   | 'transcript'
+  | 'curriculum'
+  | 'tuition'
   | 'profile';
 
 function App() {
@@ -138,7 +142,9 @@ function App() {
               setActiveSection('courses');
             }}
           >
-            {session?.user.role === 'INSTRUCTOR' ? 'Khóa học của tôi' : 'Khám phá khóa học'}
+            {session?.user.role === 'INSTRUCTOR' || session?.user.role === 'ADMIN'
+              ? 'Quản lý Lớp học phần'
+              : 'Khám phá khóa học'}
           </button>
           {session?.user.role === 'STUDENT' && (
             <button
@@ -248,7 +254,7 @@ function App() {
                 }}
               >
                 <span>📚</span>{' '}
-                {session.user.role === 'INSTRUCTOR'
+                {session.user.role === 'INSTRUCTOR' || session.user.role === 'ADMIN'
                   ? 'Quản lý Lớp học phần'
                   : 'Danh mục Lớp học phần'}
               </button>
@@ -325,6 +331,41 @@ function App() {
               <button
                 type="button"
                 className={
+                  activeSection === 'curriculum' && !learningCourseId
+                    ? 'portal-nav-item active'
+                    : 'portal-nav-item'
+                }
+                onClick={() => {
+                  setLearningCourseId(null);
+                  setActiveSection('curriculum');
+                }}
+              >
+                <span>🌳</span> Chương trình Đào tạo (CN8)
+              </button>
+
+              {(session.user.role === 'STUDENT' || session.user.role === 'ADMIN') && (
+                <button
+                  type="button"
+                  className={
+                    activeSection === 'tuition' && !learningCourseId
+                      ? 'portal-nav-item active'
+                      : 'portal-nav-item'
+                  }
+                  onClick={() => {
+                    setLearningCourseId(null);
+                    setActiveSection('tuition');
+                  }}
+                >
+                  <span>💳</span>{' '}
+                  {session.user.role === 'ADMIN'
+                    ? 'Quản lý Học phí & VietQR'
+                    : 'Học phí & Thanh toán VietQR'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={
                   activeSection === 'profile' && !learningCourseId
                     ? 'portal-nav-item active'
                     : 'portal-nav-item'
@@ -380,6 +421,16 @@ function App() {
               <AcademicAnnouncements session={session} />
             ) : activeSection === 'transcript' ? (
               <StudentTranscript onOpenCourse={setLearningCourseId} />
+            ) : activeSection === 'curriculum' ? (
+              <CurriculumTree
+                onGoRegister={() => setActiveSection('registration')}
+                onOpenCourse={setLearningCourseId}
+              />
+            ) : activeSection === 'tuition' ? (
+              <TuitionPortal
+                session={session}
+                onGoRegister={() => setActiveSection('registration')}
+              />
             ) : activeSection === 'profile' ? (
               <AcademicProfile session={session} />
             ) : (
@@ -631,6 +682,20 @@ function RoleDashboard({
               >
                 📊 Xem Bảng điểm CPA
               </button>
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => onNavigate('curriculum')}
+              >
+                🌳 Cây CTĐT CN8
+              </button>
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => onNavigate('tuition')}
+              >
+                💳 Học phí VietQR
+              </button>
             </>
           ) : user.role === 'INSTRUCTOR' ? (
             <>
@@ -654,6 +719,13 @@ function RoleDashboard({
               <button
                 type="button"
                 className="primary-button"
+                onClick={() => onNavigate('courses')}
+              >
+                📚 Quản lý Tất cả Lớp học phần
+              </button>
+              <button
+                type="button"
+                className="ghost-button"
                 onClick={() => onNavigate('announcements')}
               >
                 📢 Đăng Thông báo Học vụ

@@ -4,8 +4,11 @@ import type { AuthUser } from '@learnflow/contracts';
 @Injectable()
 export class PolicyService {
   assertCourseOwner(user: AuthUser, ownerId: string): void {
+    if (user.role === 'ADMIN') return;
     if (user.role !== 'INSTRUCTOR' || user.id !== ownerId) {
-      throw new ForbiddenException('Chỉ giảng viên sở hữu khóa học được thực hiện thao tác này.');
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên hoặc Giảng viên sở hữu khóa học được thực hiện thao tác này.',
+      );
     }
   }
 

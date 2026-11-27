@@ -214,11 +214,21 @@ export const progressEventSchema = z
     }
   });
 
+export interface HlsVariantInfo {
+  label: string;
+  resolution: string;
+  bandwidthKbps: number;
+  url: string;
+}
+
 export interface PlaybackResponse {
   kind: 'VIDEO' | 'PDF';
   url: string;
   expiresAt: string;
   durationSec: number | null;
+  streamingMode?: 'HLS_ABR' | 'PROGRESSIVE_MP4';
+  hlsMasterUrl?: string | null;
+  variants?: HlsVariantInfo[];
 }
 
 export interface CourseProgressResponse {
@@ -250,6 +260,10 @@ export const configureQuizSchema = z.object({
   durationMinutes: z.number().int().min(1).max(180).default(15),
   maxAttempts: z.number().int().min(1).max(10).default(3),
   passScore: z.number().int().min(1).max(100).default(80),
+  shuffleQuestions: z.boolean().default(true),
+  shuffleOptions: z.boolean().default(true),
+  requireFullscreen: z.boolean().default(true),
+  maxViolations: z.number().int().min(1).max(10).default(3),
   questions: z.array(quizQuestionInputSchema).min(1).max(50),
 }).strict();
 
@@ -279,6 +293,10 @@ export interface StudentQuizView {
   questionsCount: number;
   attemptsUsed: number;
   canAttempt: boolean;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  requireFullscreen?: boolean;
+  maxViolations?: number;
   questions?: StudentQuizQuestion[]; // có khi attempt đang diễn ra
 }
 
@@ -292,6 +310,10 @@ export interface QuizAttemptView {
   submittedAt: string | null;
   score: number | null;
   passed: boolean;
+  violationCount?: number;
+  maxViolations?: number;
+  requireFullscreen?: boolean;
+  autoSubmittedByAntiCheat?: boolean;
   answers: Record<string, string>; // questionId -> optionId
   questions: StudentQuizQuestion[];
 }
@@ -310,6 +332,8 @@ export interface QuizResultView {
   score: number;
   passScore: number;
   passed: boolean;
+  violationCount?: number;
+  autoSubmittedByAntiCheat?: boolean;
   submittedAt: string;
 }
 
@@ -604,7 +628,461 @@ export interface InstructorCourseGradebookResponse {
   rows: InstructorCourseGradebookRow[];
 }
 
+// ========================
+// TUITION & VIETQR PAYMENT SCHEMAS (U6)
+// ========================
+
+export type TuitionInvoiceStatus = 'UNPAID' | 'PARTIAL' | 'PAID';
+export type PaymentTransactionStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'EXPIRED';
+
+export interface TuitionCourseLine {
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  credits: number;
+  unitPrice: number;
+  amount: number;
+}
+
+export interface TuitionPaymentView {
+  id: string;
+  transactionRef: string;
+  amount: number;
+  bankBin: string;
+  bankName: string;
+  accountNo: string;
+  accountName: string;
+  transferContent: string;
+  qrImageUrl: string;
+  status: PaymentTransactionStatus;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface TuitionInvoiceView {
+  id: string;
+  invoiceCode: string;
+  semesterId: string;
+  semesterCode: string;
+  semesterName: string;
+  totalCredits: number;
+  creditUnitPrice: number;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  status: TuitionInvoiceStatus;
+  dueDate: string | null;
+  paidAt: string | null;
+  items: TuitionCourseLine[];
+  payments: TuitionPaymentView[];
+}
+
+export interface StudentTuitionResponse {
+  studentId: string;
+  studentCode: string | null;
+  fullName: string;
+  cohort: string | null;
+  totalDueAmount: number;
+  totalPaidAmount: number;
+  invoices: TuitionInvoiceView[];
+}
+
+export interface AdminTuitionInvoiceRow {
+  invoiceId: string;
+  invoiceCode: string;
+  studentCode: string | null;
+  studentName: string;
+  studentEmail: string;
+  semesterCode: string;
+  totalCredits: number;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  status: TuitionInvoiceStatus;
+  paidAt: string | null;
+}
+
+export interface AdminTuitionSummaryResponse {
+  totalInvoices: number;
+  paidInvoicesCount: number;
+  unpaidInvoicesCount: number;
+  totalExpectedAmount: number;
+  totalCollectedAmount: number;
+  rows: AdminTuitionInvoiceRow[];
+}
+
+export const vietQrWebhookSchema = z
+  .object({
+    transactionRef: z.string().trim().min(4).max(64),
+    amount: z.number().int().positive(),
+    bankTransactionId: z.string().trim().max(120).optional(),
+    paidAt: z.string().datetime().optional(),
+  })
+  .strict();
+
+export type VietQrWebhookInput = z.infer<typeof vietQrWebhookSchema>;
+
+// ========================
+// CURRICULUM TREE (CN8 - UET) & PREREQUISITES SCHEMAS (U6)
+// ========================
+
+export type KnowledgeBlock =
+  | 'GENERAL_EDUCATION'
+  | 'FOUNDATION'
+  | 'CORE_MAJOR'
+  | 'ELECTIVE_MAJOR'
+  | 'GRADUATION';
+
+export type CurriculumCourseStatus = 'PASSED' | 'IN_PROGRESS' | 'AVAILABLE' | 'LOCKED';
+
+export interface CurriculumCourseNode {
+  id: string;
+  subjectCode: string;
+  title: string;
+  credits: number;
+  recommendedSemester: number;
+  knowledgeBlock: KnowledgeBlock;
+  isMandatory: boolean;
+  prerequisiteCodes: string[];
+  missingPrerequisites: Array<{ subjectCode: string; title: string }>;
+  status: CurriculumCourseStatus;
+  letterGrade: LetterGrade | null;
+  gpa4: number | null;
+  finalScore10: number | null;
+  openCourseId: string | null;
+  openCourseCode: string | null;
+}
+
+export interface CurriculumBlockSummary {
+  block: KnowledgeBlock;
+  label: string;
+  totalCreditsInCurriculum: number;
+  completedCredits: number;
+  inProgressCredits: number;
+}
+
+export interface CurriculumTreeResponse {
+  programCode: string;
+  majorCode: string;
+  programName: string;
+  description: string;
+  totalCreditsRequired: number;
+  completedCredits: number;
+  inProgressCredits: number;
+  completionPercent: number;
+  blocks: CurriculumBlockSummary[];
+  courses: CurriculumCourseNode[];
+}
+
+// ========================
+// EXAM PROCTORING & ANTI-CHEAT SCHEMAS (U7)
+// ========================
+
+export const proctorEventTypeSchema = z.enum([
+  'TAB_HIDDEN',
+  'WINDOW_BLUR',
+  'FULLSCREEN_EXIT',
+  'COPY_PASTE_BLOCKED',
+  'DEVTOOLS_SHORTCUT',
+]);
+
+export type ProctorEventType = z.infer<typeof proctorEventTypeSchema>;
+
+export const reportProctorEventSchema = z
+  .object({
+    eventType: proctorEventTypeSchema,
+    details: z.string().trim().max(300).default(''),
+  })
+  .strict();
+
+export type ReportProctorEventInput = z.infer<typeof reportProctorEventSchema>;
+
+export interface ReportProctorEventResponse {
+  violationCount: number;
+  maxViolations: number;
+  autoSubmitted: boolean;
+  result?: QuizResultView;
+}
+
+export interface QuizStudentAttemptSummary {
+  studentId: string;
+  studentName: string;
+  studentCode: string | null;
+  studentEmail: string;
+  attemptsUsed: number;
+  maxAttempts: number;
+  bestScore: number | null;
+  passed: boolean;
+  inProgress: boolean;
+  totalViolations: number;
+  lastSubmittedAt: string | null;
+}
+
+export interface QuizAttemptsOverviewResponse {
+  quizId: string;
+  lessonId: string;
+  lessonTitle: string;
+  maxAttempts: number;
+  passScore: number;
+  students: QuizStudentAttemptSummary[];
+}
+
+export interface ResetQuizAttemptsResponse {
+  quizId: string;
+  lessonId: string;
+  studentId: string | null;
+  deletedCount: number;
+}
+
+// ========================
+// COURSE PEOPLE MANAGEMENT & ROLL CALL ATTENDANCE SCHEMAS (U9)
+// ========================
+
+export const addCourseStudentSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().pipe(z.email().max(320)),
+    fullName: z.string().trim().max(160).optional(),
+  })
+  .strict();
+
+export type AddCourseStudentInput = z.infer<typeof addCourseStudentSchema>;
+
+export const attendanceStatusSchema = z.enum(['PRESENT', 'LATE', 'EXCUSED', 'ABSENT']);
+export type AttendanceStatus = z.infer<typeof attendanceStatusSchema>;
+
+export const createAttendanceSessionSchema = z
+  .object({
+    title: z.string().trim().min(2).max(160),
+    sessionDate: z.string().datetime().optional(),
+  })
+  .strict();
+
+export type CreateAttendanceSessionInput = z.infer<typeof createAttendanceSessionSchema>;
+
+export const saveAttendanceRecordsSchema = z
+  .object({
+    records: z
+      .array(
+        z
+          .object({
+            studentId: z.string().uuid(),
+            status: attendanceStatusSchema,
+            note: z.string().trim().max(240).default(''),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(500),
+  })
+  .strict();
+
+export type SaveAttendanceRecordsInput = z.infer<typeof saveAttendanceRecordsSchema>;
+
+export interface AttendanceRecordView {
+  studentId: string;
+  studentName: string;
+  studentCode: string | null;
+  studentEmail: string;
+  status: AttendanceStatus;
+  note: string;
+}
+
+export interface AttendanceSessionView {
+  id: string;
+  courseId: string;
+  title: string;
+  sessionDate: string;
+  presentCount: number;
+  lateCount: number;
+  excusedCount: number;
+  absentCount: number;
+  records: AttendanceRecordView[];
+}
+
+export interface StudentAttendanceSummary {
+  studentId: string;
+  studentName: string;
+  studentCode: string | null;
+  studentEmail: string;
+  totalSessions: number;
+  presentCount: number;
+  lateCount: number;
+  excusedCount: number;
+  absentCount: number;
+  attendanceScore10: number;
+}
+
+export interface CourseAttendanceResponse {
+  courseId: string;
+  canManage: boolean;
+  sessions: AttendanceSessionView[];
+  summaries: StudentAttendanceSummary[];
+}
 
 
 
 
+
+
+
+
+// ========================
+// UET COURSES WORKSPACE SCHEMAS (U8)
+// ========================
+
+export interface CourseOutcomeItem {
+  code: string;
+  title: string;
+  description: string;
+  bloomLevel: string;
+}
+
+export interface CourseAnnouncementReplyView {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  content: string;
+  createdAt: string;
+}
+
+export interface CourseAnnouncementView {
+  id: string;
+  courseId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  title: string;
+  content: string;
+  createdAt: string;
+  replies: CourseAnnouncementReplyView[];
+}
+
+export interface CourseDiscussionPostView {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  content: string;
+  createdAt: string;
+}
+
+export interface CourseDiscussionView {
+  id: string;
+  courseId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  title: string;
+  content: string;
+  pinned: boolean;
+  createdAt: string;
+  posts: CourseDiscussionPostView[];
+}
+
+export interface CourseModuleLinkView {
+  id: string;
+  moduleId: string;
+  title: string;
+  url: string;
+  category: 'EXTERNAL_LINK' | 'COLLABORATION';
+  position: number;
+}
+
+export interface CourseWorkspaceLessonItem {
+  id: string;
+  title: string;
+  type: 'VIDEO' | 'PDF' | 'QUIZ' | 'ASSIGNMENT';
+  required: boolean;
+  position: number;
+  hasMedia: boolean;
+  mediaStatus: string | null;
+}
+
+export interface CourseWorkspaceModuleView {
+  id: string;
+  title: string;
+  position: number;
+  lessons: CourseWorkspaceLessonItem[];
+  links: CourseModuleLinkView[];
+}
+
+export interface CourseWorkspaceResponse {
+  course: CourseSummary;
+  outcomes: CourseOutcomeItem[];
+  recentAnnouncements: CourseAnnouncementView[];
+  modules: CourseWorkspaceModuleView[];
+}
+
+export interface CoursePersonItem {
+  id: string;
+  fullName: string;
+  email: string;
+  studentCode: string | null;
+  cohort: string | null;
+  department: string | null;
+  role: UserRole;
+  enrolledAt: string | null;
+}
+
+export interface CourseFileItem {
+  assetId: string;
+  lessonId: string | null;
+  lessonTitle: string | null;
+  kind: 'VIDEO' | 'PDF';
+  mimeType: string;
+  sizeBytes: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface StudentCourseNoteView {
+  courseId: string;
+  content: string;
+  updatedAt: string | null;
+}
+
+export const createCourseAnnouncementSchema = z
+  .object({
+    title: z.string().trim().min(2).max(240),
+    content: z.string().trim().min(2).max(10_000),
+  })
+  .strict();
+
+export type CreateCourseAnnouncementInput = z.infer<typeof createCourseAnnouncementSchema>;
+
+export const createTextReplySchema = z
+  .object({
+    content: z.string().trim().min(1).max(5_000),
+  })
+  .strict();
+
+export type CreateTextReplyInput = z.infer<typeof createTextReplySchema>;
+
+export const createDiscussionSchema = z
+  .object({
+    title: z.string().trim().min(2).max(240),
+    content: z.string().trim().min(2).max(10_000),
+    pinned: z.boolean().default(false),
+  })
+  .strict();
+
+export type CreateDiscussionInput = z.infer<typeof createDiscussionSchema>;
+
+export const createModuleLinkSchema = z
+  .object({
+    title: z.string().trim().min(2).max(240),
+    url: z.string().trim().url().max(1000),
+    category: z.enum(['EXTERNAL_LINK', 'COLLABORATION']).default('EXTERNAL_LINK'),
+  })
+  .strict();
+
+export type CreateModuleLinkInput = z.infer<typeof createModuleLinkSchema>;
+
+export const saveNotebookSchema = z
+  .object({
+    content: z.string().max(50_000),
+  })
+  .strict();
+
+export type SaveNotebookInput = z.infer<typeof saveNotebookSchema>;

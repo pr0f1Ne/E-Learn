@@ -1,180 +1,121 @@
-# LearnFlow
+# LearnFlow — University Web Portal & LMS (UET Edition)
 
-LearnFlow là nền tảng học trực tuyến gồm React/Vite (web), NestJS (API), PostgreSQL, Redis, MinIO private storage, ClamAV và worker xử lý học liệu.
+**LearnFlow** là hệ thống **Cổng thông tin Đào tạo Đại học & Quản lý Học tập trực tuyến (LMS)** toàn diện, được thiết kế theo mô hình đại học tín chỉ chuẩn **UET (CN8 — Khoa học Máy tính)** kết hợp không gian lớp học phần trực quan chuẩn **Canvas LMS**.
 
-## 1. Yêu cầu trước khi chạy
+---
 
-- Node.js **24 LTS** (`>=24.15.0 <25`)
-- pnpm **11**
-- Docker Desktop đang chạy, chế độ Linux containers
-- Windows PowerShell (các lệnh bên dưới dùng PowerShell)
+## Tính năng Nổi bật
 
-Kiểm tra nhanh:
+- **Cổng Đào tạo Đại học & Quản lý Tín chỉ**: Bảng tin Phòng Đào tạo, Thẻ sinh viên/giảng viên điện tử (MSSV), quản lý học kỳ, đăng ký học phần theo tín chỉ (chống trùng lịch, giới hạn 24 TC, khóa bi quan `SELECT ... FOR UPDATE`), và Thời khóa biểu Tuần.
+- **Cây Chương trình Đào tạo CN8 & Kiểm tra Tiên quyết**: Theo dõi tiến độ 28 học phần chuẩn khung CN8 - UET và tự động chặn đăng ký nếu chưa hoàn thành môn tiên quyết.
+- **Học phí Tín chỉ & Thanh toán VietQR**: Tự động tổng hợp hóa đơn học phí theo số tín chỉ đăng ký, sinh mã VietQR đối soát và xác nhận thanh toán.
+- **Không gian Lớp học phần chuẩn UET Courses (2 cột)**:
+  - Left Panel đầy đủ 16+ đề mục: `Home`, `Announcements`, `Attendance`, `Assignments`, `Discussions`, `Grades`, `People`, `Files`, `Syllabus`, `Outcomes`, `Quizzes`, `Modules`, `Collaborations`, `Class Notebook`, `Course Settings` (Admin/Giảng viên), `Convert GIFT Moodle`, `GIFT to QTI Converter`.
+  - Hỗ trợ đọc PDF trực tiếp từ MinIO S3 (33 tài liệu PDF Đại học mở được seed sẵn ở trạng thái `READY` cho 17 lớp học phần) và phát Video **HLS Adaptive Bitrate (`FFmpeg`)**.
+- **Phân quyền `ADMIN > INSTRUCTOR > STUDENT`**:
+  - Quản lý danh sách lớp `People`: Admin và Giảng viên thêm sinh viên bằng **Email / Gmail** (tự tạo tài khoản mới nếu chưa tồn tại) hoặc xóa sinh viên khỏi lớp.
+  - **Điểm danh `Roll Call Attendance`**: Điểm danh theo buổi (`PRESENT / LATE / EXCUSED / ABSENT`) tự động đồng bộ vào Sổ điểm lớp (`10% Chuyên cần + 30% Bài tập + 60% Quiz`).
+  - **Phòng thi Quiz 1 chiều có giám sát & Reset lượt thi**: Khóa quay lại câu trước, phát hiện vi phạm chuyển tab/thoát fullscreen và tự động thu bài; Admin / Giảng viên có thể **xem và reset lượt làm bài Quiz** cho từng sinh viên hoặc toàn bộ lớp.
+- **Giao diện Tiếng Việt Nhất quán (Offline-ready)**: Toàn bộ ứng dụng sử dụng font **Be Vietnam Pro** tự lưu trữ nội bộ (WOFF2 + giấy phép SIL OFL 1.1).
 
-```powershell
-node --version
-corepack pnpm --version
-docker info
+---
+
+## Kiến trúc & Công nghệ
+
+| Thành phần | Công nghệ sử dụng |
+| :--- | :--- |
+| **Frontend (`apps/web`)** | React 19, TypeScript, Vite 8, Self-hosted Be Vietnam Pro WOFF2 |
+| **Backend (`apps/api`)** | NestJS 12, Zod v4 (`@learnflow/contracts`), SSE Realtime, HttpOnly Session + CSRF Double-Submit |
+| **Worker (`apps/worker`)** | BullMQ, FFmpeg (HLS ABR), ClamAV (Quét mã độc học liệu) |
+| **Database (`packages/db`)** | PostgreSQL 17, Prisma 7 ORM |
+| **Hạ tầng (`infra/`)** | Docker Compose (PostgreSQL, Redis 8, MinIO S3, ClamAV) |
+
+---
+
+## Hướng dẫn Khởi chạy (Quick Start)
+
+### 1. Yêu cầu môi trường
+- **Node.js**: `>= 24.15.0 < 25`
+- **pnpm**: `>= 11 < 12` (cài qua `corepack enable` hoặc `npm i -g pnpm`)
+- **Docker Desktop** (để chạy PostgreSQL, Redis, MinIO S3 và ClamAV)
+
+### 2. Cấu hình biến môi trường
+Tại thư mục gốc của dự án, tạo tệp `.env` từ mẫu:
+
+```bash
+cp .env.example .env
 ```
 
-Nếu PowerShell báo `pnpm is not recognized`, bật Corepack rồi mở lại PowerShell:
+Mở `.env` và điền mật khẩu seed demo cho môi trường cục bộ (ví dụ):
 
-```powershell
-corepack enable
-corepack prepare pnpm@11.25.0 --activate
+```env
+SEED_ADMIN_EMAIL=admin@example.test
+SEED_ADMIN_PASSWORD=LearnFlow-Admin-Local-2026
+SEED_DEMO_PASSWORD=LearnFlow-Demo-Local-2026
 ```
 
-`docker info` phải hiển thị phần **Server**. Nếu không có, hãy mở Docker Desktop và chờ Engine hoạt động trước khi tiếp tục.
-
-## 2. Cài đặt lần đầu
-
-Từ thư mục gốc dự án:
-
-```powershell
-Copy-Item .env.example .env
-pnpm install --frozen-lockfile
+### 3. Khởi động hạ tầng Docker
+```bash
+docker compose -f infra/compose.yaml up -d
 ```
 
-Mở `.env` và đặt mật khẩu seed local (không dùng mật khẩu thật). Ví dụ:
+> **Mẹo trên máy cấu hình RAM thấp (~8 GB):** Bạn có thể khởi động trước 3 dịch vụ cốt lõi `docker compose -f infra/compose.yaml up -d postgres redis minio`, chạy migrate/seed xong rồi mới bật `clamav`.
 
-```dotenv
-SEED_ADMIN_PASSWORD=LearnFlowLocal2026!
-SEED_DEMO_PASSWORD=LearnFlowLocal2026!
-```
-
-Không commit file `.env` và không dùng các mật khẩu này cho môi trường public.
-
-## 3. Khởi động hạ tầng và dữ liệu local
-
-Chạy lần lượt:
-
-```powershell
-docker compose --env-file .env -f infra/compose.yaml up -d --wait
-pnpm db:migrate
+### 4. Cài đặt thư viện, khởi tạo Storage, Migrate & Seed dữ liệu
+```bash
+pnpm install
 pnpm storage:init
+pnpm db:migrate
 pnpm db:seed
 ```
 
-Ý nghĩa:
+Lệnh `pnpm db:seed` sẽ tự động:
+1. Tạo 5 tài khoản mẫu (Admin, 2 Giảng viên, 2 Sinh viên), Học kỳ `2026_1`, 17 lớp học phần, khung CTĐT CN8 (28 môn), đề thi Quiz mẫu và dữ liệu điểm danh mẫu.
+2. Tải và đồng bộ 33 tệp giáo trình PDF học thuật lên MinIO S3 (`learnflow-private`) ở trạng thái `READY` cho toàn bộ các lớp học phần.
 
-- `docker compose ... up -d --wait`: chạy PostgreSQL, Redis, MinIO và ClamAV.
-- `pnpm db:migrate`: áp dụng migration có sẵn bằng `prisma migrate deploy`; không reset database.
-- `pnpm storage:init`: tạo bucket private `learnflow-private` và cấu hình storage local.
-- `pnpm db:seed`: tạo/cập nhật 5 tài khoản mẫu. Lệnh này yêu cầu hai biến password seed ở trên.
-
-> Không dùng `prisma migrate dev` để chạy dự án hằng ngày. Lệnh này tạo shadow database và có thể gặp lịch sử migration local cũ. Chỉ dùng `pnpm --filter @learnflow/db db:migrate:dev` khi chủ động tạo migration mới.
-
-## 4. Chạy ứng dụng
-
-```powershell
+### 5. Khởi chạy toàn bộ ứng dụng (Web + API + Worker)
+```bash
 pnpm dev
 ```
 
-Giữ cửa sổ này mở. Lệnh khởi động đồng thời Web, API và Worker.
+Sau khi khởi chạy thành công, truy cập:
+- **Giao diện Web Portal & LMS**: http://localhost:5173
+- **API Server**: http://localhost:3000/api/v1/health/live
+- **MinIO Console**: http://localhost:19001 (`learnflow-local` / `local-dev-secret`)
 
-Mở URL Web được Vite in ra trong terminal, thông thường là:
+---
 
-```text
-http://localhost:5173
+## Tài khoản Mẫu để Kiểm thử
+
+| Vai trò | Mã định danh | Email đăng nhập | Mật khẩu mặc định |
+| :--- | :--- | :--- | :--- |
+| **Phòng Đào tạo (Admin)** | `PDT001` | `admin@example.test` | `LearnFlow-Admin-Local-2026` |
+| **Giảng viên 1** | `GV001` | `instructor1@example.test` | `LearnFlow-Demo-Local-2026` |
+| **Giảng viên 2** | `GV002` | `instructor2@example.test` | `LearnFlow-Demo-Local-2026` |
+| **Sinh viên 1** | `23020001` | `student1@example.test` | `LearnFlow-Demo-Local-2026` |
+| **Sinh viên 2** | `23020002` | `student2@example.test` | `LearnFlow-Demo-Local-2026` |
+
+---
+
+## Các Lệnh Kiểm tra & Đóng gói
+
+```bash
+pnpm lint               # Kiểm tra quy chuẩn mã nguồn (ESLint, 0 warnings)
+pnpm typecheck          # Kiểm tra kiểu tĩnh toàn bộ 5 gói monorepo
+pnpm test               # Chạy toàn bộ 22 bộ Unit Tests (Vitest)
+pnpm build              # Biên dịch production (contracts, db, api, web, worker)
+pnpm test:integration   # Chạy kiểm thử tích hợp API + PostgreSQL
+pnpm test:e2e           # Chạy kiểm thử E2E
 ```
 
-Nếu cổng 5173 đang được dùng, Vite tự chuyển sang cổng khác, ví dụ `http://localhost:5174`.
+---
 
-Các endpoint kiểm tra API:
+## Hệ thống Tài liệu Kỹ thuật (`docs/`)
 
-```text
-http://localhost:3000/api/v1/health/live
-http://localhost:3000/api/v1/health/ready
-```
+Toàn bộ tài liệu dự án được chuẩn hóa gọn gàng tại thư mục [`docs/`](./docs/):
 
-Readiness phải trả HTTP 200 và hiển thị `postgres`, `redis`, `storage` là `up`.
-
-## 5. Tài khoản demo
-
-Mật khẩu là giá trị bạn đã đặt trong `.env`.
-
-| Vai trò | Email | Mật khẩu |
-| --- | --- | --- |
-| Admin | `admin@example.test` | `SEED_ADMIN_PASSWORD` |
-| Instructor | `instructor1@example.test` | `SEED_DEMO_PASSWORD` |
-| Instructor | `instructor2@example.test` | `SEED_DEMO_PASSWORD` |
-| Student | `student1@example.test` | `SEED_DEMO_PASSWORD` |
-| Student | `student2@example.test` | `SEED_DEMO_PASSWORD` |
-
-## 6. Kiểm tra chất lượng
-
-Sau khi hạ tầng Docker đã chạy, dùng:
-
-```powershell
-pnpm test
-pnpm test:integration
-pnpm lint
-pnpm typecheck
-pnpm build
-```
-
-Smoke runtime đã xác minh được luồng Instructor upload PDF → ClamAV scan → asset READY → publish → Student enrollment → private playback → cập nhật progress. Integration test cần quyền truy cập PostgreSQL local.
-
-## 7. Cổng và dịch vụ local
-
-| Dịch vụ | Địa chỉ |
-| --- | --- |
-| Web | `http://localhost:5173` (hoặc cổng Vite thông báo) |
-| API | `http://localhost:3000` |
-| PostgreSQL | `localhost:15432` |
-| Redis | `localhost:16379` |
-| MinIO S3 API | `http://localhost:19000` |
-| MinIO Console | `http://localhost:19001` |
-| ClamAV | `localhost:3310` |
-
-## 8. Dừng hoặc chạy lại
-
-Dừng ứng dụng Node bằng `Ctrl+C` tại terminal đang chạy `pnpm dev`.
-
-```powershell
-docker compose -f infra/compose.yaml down
-```
-
-Lệnh trên dừng containers nhưng giữ dữ liệu local trong Docker volumes. Không thêm `-v` trừ khi bạn chủ động muốn xóa toàn bộ dữ liệu local.
-
-Để chạy lại sau đó:
-
-```powershell
-docker compose --env-file .env -f infra/compose.yaml up -d --wait
-pnpm db:migrate
-pnpm storage:init
-pnpm dev
-```
-
-Chỉ chạy `pnpm db:seed` khi cần tạo/cập nhật lại tài khoản demo.
-
-## 9. Xử lý lỗi thường gặp
-
-### `pnpm` không được nhận diện
-
-Chạy lại phần cài đặt Corepack trong mục 1, sau đó mở PowerShell mới.
-
-### `ECONNREFUSED`, migration lỗi hoặc readiness 500
-
-Kiểm tra Docker Desktop đã chạy và xác minh:
-
-```powershell
-docker info
-docker compose -f infra/compose.yaml ps
-```
-
-Sau khi các dịch vụ healthy, chạy lại `pnpm db:migrate`, `pnpm storage:init` và khởi động lại `pnpm dev`.
-
-### Không đăng nhập được tài khoản demo
-
-Kiểm tra `.env` có cả `SEED_ADMIN_PASSWORD` và `SEED_DEMO_PASSWORD`, sau đó chạy:
-
-```powershell
-pnpm db:seed
-```
-
-## Tài liệu liên quan
-
-- [Trạng thái dự án](docs/PROJECT_STATUS.md)
-- [Công việc tiếp theo](docs/CONG_VIEC_TIEP_THEO.md)
-- [Kế hoạch triển khai](docs/IMPLEMENTATION_PLAN.md)
+1. [**01. Quy trình Phát triển Phần mềm (SDLC) & Kế hoạch Triển khai**](./docs/01_SDLC.md)
+2. [**02. Đặc tả Yêu cầu Phần mềm (SRS)**](./docs/02_SRS.md)
+3. [**03. Tài liệu Thiết kế Hệ thống & Phần mềm (SDD)**](./docs/03_SYSTEM_DESIGN.md)
+4. [**04. Chiến lược Kiểm thử, Ma trận Truy vết (RTM) & Báo cáo Nghiệm thu**](./docs/04_TESTING_AND_QA.md)
+5. [**05. Hướng dẫn Triển khai (Deployment) & Vận hành Hệ thống**](./docs/05_DEPLOYMENT_AND_OPERATIONS.md)

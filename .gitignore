@@ -12,3 +12,4 @@ apps/web/.vite/
 packages/db/src/generated/
 playwright-report/
 test-results/
+*.tsbuildinfo

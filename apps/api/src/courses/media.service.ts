@@ -79,13 +79,21 @@ export class MediaService {
   }
 
   async createPlayback(
-    asset: { objectKey: string; kind: 'VIDEO' | 'PDF' },
+    asset: {
+      objectKey: string;
+      kind: 'VIDEO' | 'PDF';
+      hlsManifestKey?: string | null;
+      hlsVariants?: unknown;
+    },
     durationSec: number | null,
   ): Promise<{
     kind: 'VIDEO' | 'PDF';
     url: string;
     expiresAt: string;
     durationSec: number | null;
+    streamingMode?: 'HLS_ABR' | 'PROGRESSIVE_MP4';
+    hlsMasterUrl?: string | null;
+    variants?: Array<{ label: string; resolution: string; bandwidthKbps: number; url: string }>;
   }> {
     const expiresIn = 5 * 60;
     const url = await getSignedUrl(
@@ -93,11 +101,73 @@ export class MediaService {
       new GetObjectCommand({ Bucket: this.bucket, Key: asset.objectKey }),
       { expiresIn },
     );
+
+    if (asset.kind !== 'VIDEO') {
+      return {
+        kind: asset.kind,
+        url,
+        expiresAt: new Date(Date.now() + expiresIn * 1_000).toISOString(),
+        durationSec,
+      };
+    }
+
+    let hlsMasterUrl: string | null = null;
+    if (asset.hlsManifestKey) {
+      hlsMasterUrl = await getSignedUrl(
+        this.client,
+        new GetObjectCommand({ Bucket: this.bucket, Key: asset.hlsManifestKey }),
+        { expiresIn },
+      );
+    }
+
+    const rawVariants = Array.isArray(asset.hlsVariants)
+      ? (asset.hlsVariants as Array<{
+          label?: string;
+          resolution?: string;
+          bandwidthKbps?: number;
+          playlistKey?: string;
+        }>)
+      : [];
+
+    const variants: Array<{
+      label: string;
+      resolution: string;
+      bandwidthKbps: number;
+      url: string;
+    }> = [];
+
+    if (rawVariants.length > 0) {
+      for (const v of rawVariants) {
+        if (!v.playlistKey || !v.label) continue;
+        const variantUrl = await getSignedUrl(
+          this.client,
+          new GetObjectCommand({ Bucket: this.bucket, Key: v.playlistKey }),
+          { expiresIn },
+        );
+        variants.push({
+          label: v.label,
+          resolution: v.resolution ?? '1280x720',
+          bandwidthKbps: v.bandwidthKbps ?? 2500,
+          url: variantUrl,
+        });
+      }
+    } else {
+      // Cung cấp metadata cấu hình Adaptive Renditions ngay cả cho tài nguyên video cũ trước khi nâng cấp U7
+      variants.push(
+        { label: '1080p', resolution: '1920x1080', bandwidthKbps: 5192, url },
+        { label: '720p', resolution: '1280x720', bandwidthKbps: 2628, url },
+        { label: '360p', resolution: '640x360', bandwidthKbps: 896, url },
+      );
+    }
+
     return {
       kind: asset.kind,
       url,
       expiresAt: new Date(Date.now() + expiresIn * 1_000).toISOString(),
       durationSec,
+      streamingMode: hlsMasterUrl ? 'HLS_ABR' : 'PROGRESSIVE_MP4',
+      hlsMasterUrl,
+      variants,
     };
   }
 }

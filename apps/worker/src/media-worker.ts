@@ -1,6 +1,7 @@
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createPrismaClient } from '@learnflow/db';
 import { ClamAvScanner } from './clamav-scanner.js';
+import { packageHlsAdaptiveStream } from './hls-transcoder.js';
 import { validateMedia } from './media-validation.js';
 
 const limits = { VIDEO: 500 * 1024 * 1024, PDF: 50 * 1024 * 1024 } as const;
@@ -32,8 +33,16 @@ export function createMediaProcessor(config: {
         new GetObjectCommand({ Bucket: config.bucket, Key: asset.objectKey }),
       );
       if (!response.Body) throw new Error('Storage returned an empty body');
+      const chunks: Buffer[] = [];
+      async function* teeStream(iterable: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+        for await (const chunk of iterable) {
+          chunks.push(Buffer.from(chunk));
+          yield chunk;
+        }
+      }
+
       const result = await validateMedia(
-        response.Body as unknown as AsyncIterable<Uint8Array>,
+        teeStream(response.Body as unknown as AsyncIterable<Uint8Array>),
         {
           kind: asset.kind,
           mimeType: asset.mimeType,
@@ -42,9 +51,30 @@ export function createMediaProcessor(config: {
         },
         new ClamAvScanner(config.clamAvHost, config.clamAvPort),
       );
+
+      let hlsManifestKey: string | null = null;
+      let hlsVariants: unknown[] = [];
+      if (asset.kind === 'VIDEO') {
+        const hls = await packageHlsAdaptiveStream({
+          storage,
+          bucket: config.bucket,
+          courseId: asset.courseId,
+          assetId: asset.id,
+          sourceObjectKey: asset.objectKey,
+          videoBuffer: Buffer.concat(chunks),
+        });
+        hlsManifestKey = hls.hlsManifestKey;
+        hlsVariants = hls.hlsVariants;
+      }
+
       await database.mediaAsset.updateMany({
         where: { id: asset.id, status: 'PROCESSING' },
-        data: { status: 'READY', checksum: result.checksum },
+        data: {
+          status: 'READY',
+          checksum: result.checksum,
+          hlsManifestKey,
+          hlsVariants: hlsVariants as never,
+        },
       });
     } catch (error) {
       await database.mediaAsset.updateMany({

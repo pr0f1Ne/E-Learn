@@ -86,7 +86,7 @@ export class DashboardService {
    */
   async getInstructorDashboard(user: AuthUser): Promise<InstructorDashboardResponse> {
     const courses = await this.database.client.course.findMany({
-      where: { ownerId: user.id },
+      ...(user.role === 'ADMIN' ? {} : { where: { ownerId: user.id } }),
       include: {
         enrollments: { where: { status: 'ACTIVE' } },
       },

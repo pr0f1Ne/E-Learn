@@ -7,6 +7,7 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "storage:init": "tsx src/scripts/init-storage.ts",
+    "seed:pdfs": "tsx src/scripts/seed-course-pdfs.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

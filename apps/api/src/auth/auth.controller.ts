@@ -46,14 +46,14 @@ export class AuthController {
     const parsed = loginRequestSchema.safeParse(input);
     if (!parsed.success) throw new UnprocessableEntityException('Dữ liệu đăng nhập không hợp lệ.');
     const key = `${ip}:${parsed.data.email.trim().toLowerCase()}`;
-    this.rateLimiter.assertAllowed(key);
+    await this.rateLimiter.assertAllowedDistributed(key);
     try {
       const result = await this.auth.login(parsed.data.email, parsed.data.password);
-      this.rateLimiter.clear(key);
+      await this.rateLimiter.clearDistributed(key);
       setSessionCookie(response, result.token);
       return result.body;
     } catch (error) {
-      this.rateLimiter.recordFailure(key);
+      await this.rateLimiter.recordFailureDistributed(key);
       throw error;
     }
   }
