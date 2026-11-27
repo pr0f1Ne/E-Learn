@@ -1,12 +1,29 @@
-# 02. Đặc tả Yêu cầu Phần mềm (SRS — Software Requirements Specification)
+# 02. Đặc tả Yêu cầu Phần mềm (SRS) & Ca sử dụng (Use Cases)
 
-Tài liệu này mô tả đầy đủ các yêu cầu chức năng, yêu cầu phi chức năng, mô hình phân quyền, ca sử dụng (Use Cases) và quy tắc nghiệp vụ của hệ thống **LearnFlow University Web Portal & LMS**.
+Tài liệu này hợp nhất và cập nhật đầy đủ nội dung từ đặc tả yêu cầu (`01_SRS`) và kịch bản ca sử dụng (`02_USE_CASES_AND_SCENARIOS`) phản ánh chính xác phiên bản hệ thống **LearnFlow University Web Portal & LMS** (từ Core LMS `I0–I6` đến `U1–U9` và tính năng Reset lượt thi Quiz).
 
 ---
 
-## 1. Đối tượng Sử dụng & Ma trận Phân quyền (RBAC)
+## 1. Mục tiêu, Phạm vi & Bảng Thuật ngữ (Glossary)
 
-Hệ thống phân chia 3 vai trò theo thứ bậc **`ADMIN > INSTRUCTOR > STUDENT`**:
+### Mục tiêu
+Xây dựng nền tảng **Cổng thông tin Đào tạo Đại học & LMS** cho phép Sinh viên đăng ký học phần theo tín chỉ, theo dõi cây CTĐT CN8, thanh toán học phí VietQR, học Video HLS/PDF riêng tư, làm Quiz 1 chiều có giám sát, nộp Assignment và xem bảng điểm GPA/CPA; Giảng viên quản lý lớp học phần, điểm danh `Roll Call`, thêm/xóa sinh viên qua Email/Gmail, chấm bài và reset lượt thi Quiz; Phòng Đào tạo (`ADMIN`) quản trị toàn bộ hệ thống với quyền bao trùm Giảng viên (`ADMIN > INSTRUCTOR`).
+
+### Bảng Thuật ngữ (Glossary)
+
+| Thuật ngữ | Định nghĩa |
+| :--- | :--- |
+| **Student (`STUDENT`)** | Sinh viên; chỉ truy cập dữ liệu cá nhân và các lớp học phần có `Enrollment = ACTIVE`. |
+| **Instructor (`INSTRUCTOR`)** | Giảng viên phụ trách; soạn nội dung, quản lý danh sách lớp, điểm danh, chấm bài và reset lượt thi của lớp mình sở hữu. |
+| **Administrator (`ADMIN`)** | Phòng Đào tạo / Quản trị viên; sở hữu toàn bộ quyền Giảng viên trên **mọi lớp học phần** cùng quyền quản trị học kỳ, bảng tin, học phí và điều tiết trạng thái lớp (`PUBLISHED / SUSPENDED / ARCHIVED`). |
+| **Required Lesson Snapshot** | Tập `requiredLessonIds` và `structureVersion` được lưu tại bản ghi `Enrollment` để tính tiến độ ổn định. |
+| **READY Asset** | Tệp học liệu (PDF/MP4) đã vượt qua kiểm tra dung lượng, magic bytes và quét mã độc ClamAV. |
+| **Finalize (Quiz)** | Quá trình chuyển `QuizAttempt` sang `SUBMITTED` hoặc `EXPIRED` và chấm điểm duy nhất một lần trên server. |
+| **Outbox Event** | Sự kiện nghiệp vụ ghi cùng transaction PostgreSQL để Worker xử lý bất đồng bộ (media validation, thông báo) an toàn, không mất dữ liệu. |
+
+---
+
+## 2. Ma trận Phân quyền (RBAC — `ADMIN > INSTRUCTOR > STUDENT`)
 
 | Nhóm chức năng | Phòng Đào tạo (`ADMIN`) | Giảng viên (`INSTRUCTOR`) | Sinh viên (`STUDENT`) |
 | :--- | :---: | :---: | :---: |
@@ -23,54 +40,77 @@ Hệ thống phân chia 3 vai trò theo thứ bậc **`ADMIN > INSTRUCTOR > STUD
 
 ---
 
-## 2. Yêu cầu Chức năng (Functional Requirements)
+## 3. Yêu cầu Chức năng (Functional Requirements)
 
-### FR-01: Xác thực, Phiên làm việc & Hồ sơ Học vụ
-- Đăng ký tài khoản sinh viên mới, đăng nhập bằng email/mật khẩu (băm `scrypt`), đăng xuất hủy phiên.
-- Chống tấn công dò mật khẩu bằng Rate Limiter phân tán trên Redis (tự động fallback bộ nhớ nếu Redis gián đoạn).
-- Hiển thị Thẻ sinh viên / Giảng viên điện tử (MSSV/Mã CB, Khóa/Lớp, Khoa, Email).
-
-### FR-02: Đăng ký Học phần (Tín chỉ), Thời khóa biểu & Cây CTĐT CN8
-- Sinh viên tìm kiếm lớp học phần mở trong kỳ, đăng ký hoặc hủy đăng ký khi cổng học kỳ đang mở.
-- Hệ thống tự động kiểm tra đồng thời 5 quy tắc nghiệp vụ:
-  1. Cổng đăng ký của học kỳ đang mở (`registrationOpen = true`).
-  2. Lớp chưa vượt sĩ số tối đa (`enrolledCount < maxStudents`, bảo vệ bằng khóa bi quan `FOR UPDATE`).
-  3. Tổng số tín chỉ trong học kỳ không vượt quá **24 tín chỉ**.
-  4. Không trùng lịch học theo `(dayOfWeek, startPeriod..endPeriod)` với các lớp đã đăng ký.
-  5. Thỏa mãn **môn học tiên quyết** theo khung chương trình đào tạo ngành Khoa học Máy tính (**CN8 - UET**, 28 học phần chuẩn).
-- Hiển thị Thời khóa biểu dạng lưới Thứ 2 – Thứ 7 (Tiết 1 – 12) cho Sinh viên và Lịch Giảng dạy Tuần cho Giảng viên.
-
-### FR-03: Quản lý Học phí theo Tín chỉ & Thanh toán VietQR
-- Tự động tính học phí dựa trên tổng tín chỉ đã đăng ký trong học kỳ.
-- Tạo mã chuyển khoản VietQR kèm nội dung đối soát duy nhất; hỗ trợ xác nhận thanh toán tự động (webhook/giả lập thanh toán) và quản trị đối soát cho Phòng Đào tạo.
-
-### FR-04: Không gian Lớp học phần chuẩn UET Courses (Canvas LMS)
-- Khi truy cập vào bất kỳ lớp học phần nào (từ *Lớp học phần của tôi* hoặc *Quản lý Lớp học phần*), hệ thống hiển thị bố cục 2 cột thống nhất gồm **Left Panel**:
-  `Home`, `Announcements`, `Attendance`, `Assignments`, `Discussions`, `Grades`, `People`, `Files`, `Syllabus`, `Outcomes`, `Quizzes`, `Modules`, `Collaborations`, `Class Notebook`, `Course Settings` (dành cho Admin/GV), `Website UET`, `Dev Courses`, `Convert GIFT Moodle`, `GIFT to QTI Converter`.
-- Trang `Home` hiển thị khối `Recent Announcements` (kèm phản hồi `↩ Reply`), nút `Collapse All / Expand All` và cây Accordion các khối `Nội dung 1..3` chứa tệp PDF (`📎`), Video HLS (`🎬`), Quiz (`🚀`), Assignment (`📝`) và liên kết ngoài (`🔗`).
-- Công cụ `Convert GIFT Moodle` & `GIFT to QTI Converter` hỗ trợ chuyển đổi đề thi chuẩn Moodle GIFT sang IMS QTI 2.1 XML (bao gồm câu hỏi nhiều đáp án `cardinality="multiple"`).
-
-### FR-05: Điểm danh Lớp học phần (`Roll Call Attendance`) & Quản lý `People`
-- Admin và Giảng viên phụ trách thêm sinh viên vào lớp bằng **Email / Gmail** (tự động tạo tài khoản `STUDENT` mới nếu Gmail chưa tồn tại trong hệ thống) hoặc xóa sinh viên khỏi lớp.
-- Tạo buổi điểm danh theo ngày, đánh dấu trạng thái cho từng sinh viên: `PRESENT` (1.0), `LATE` (0.75), `EXCUSED` (0.75), `ABSENT` (0.0), hỗ trợ đánh dấu nhanh "Tất cả Có mặt".
-- Tự động tính điểm chuyên cần hệ 10 và đồng bộ trực tiếp vào Sổ điểm lớp học phần (`10% Chuyên cần + 30% Bài tập + 60% Quiz`).
-
-### FR-06: Phòng thi Quiz Giám sát 1 chiều & Reset Lượt làm bài
-- Phòng thi chỉ cho phép đi tiếp sang câu sau (không có nút quay lại câu trước); ở câu cuối cùng nút *Câu tiếp* chuyển thành *Nộp bài*.
-- Tự động lưu đáp án (Autosave), trộn câu hỏi/đáp án theo hạt giống phiên thi, phát hiện hành vi vi phạm (`TAB_HIDDEN`, `WINDOW_BLUR`, `FULLSCREEN_EXIT`, `COPY_PASTE_BLOCKED`) và tự động thu bài khi chạm ngưỡng vi phạm.
-- **Reset lượt làm bài**: Admin và Giảng viên phụ trách xem danh sách lượt thi của cả lớp (`attemptsUsed/maxAttempts`, điểm cao nhất, số vi phạm) và có thể **reset lượt của từng sinh viên** hoặc **reset toàn bộ lớp** (ghi Audit Log & gửi thông báo realtime tới sinh viên).
-
-### FR-07: Sổ điểm & Bảng điểm GPA / CPA
-- Quy đổi điểm hệ 10 sang điểm chữ (`A+`, `A`, `B+`, `B`, `C+`, `C`, `D+`, `D`, `F`) và hệ 4 (`4.0 .. 0.0`).
-- Tính CPA tích lũy theo trọng số tín chỉ, tổng tín chỉ tích lũy và xếp loại học lực (*Xuất sắc, Giỏi, Khá, Trung bình, Yếu*).
+| ID | Actor / Tiền điều kiện | Quy tắc nghiệp vụ & Kết quả mong đợi | Ngoại lệ / Tiêu chí chấp nhận | Độ ưu tiên |
+| :--- | :--- | :--- | :--- | :---: |
+| **FR-01** | `ADMIN`, `INSTRUCTOR` phụ trách | Quản lý vòng đời khóa học `DRAFT -> PUBLISHED -> ARCHIVED / SUSPENDED`; xuất bản cần mô tả hợp lệ và học liệu bắt buộc đạt `READY`. Cho phép thêm chương/bài/học liệu trên cả lớp `DRAFT` và `PUBLISHED`. | Giảng viên không sở hữu lớp trả `403/404`; thiếu học liệu bắt buộc trả `422`. | Must |
+| **FR-02** | `STUDENT`; lớp `PUBLISHED` & cổng học kỳ mở | Đăng ký học phần theo tín chỉ (idempotent, khóa bi quan `SELECT ... FOR UPDATE`), kiểm tra đồng thời 5 quy tắc: cổng mở, chưa vượt sĩ số, tổng `<= 24` TC/kỳ, không trùng TKB `(dayOfWeek, startPeriod..endPeriod)`, thỏa mãn **môn tiên quyết CN8 - UET**. | Đăng ký đồng thời chỉ tạo 1 bản ghi; vi phạm sĩ số/tín chỉ/trùng lịch/tiên quyết trả `409 Conflict`. | Must |
+| **FR-03** | `ADMIN`, `INSTRUCTOR` phụ trách, `STUDENT` đã ghi danh | Cấp Presigned URL ngắn hạn (5 phút) sau kiểm tra ACL cho tệp PDF và Video HLS ABR (`1080p/720p/360p`); API không proxy bytes trực tiếp. | URL hết hạn hoặc truy cập chéo khóa học bị chặn `403/404`. | Must |
+| **FR-04** | `STUDENT` đã ghi danh | Ghi nhận tiến độ học liệu (`VIDEO_HEARTBEAT` / `PDF_COMPLETE`) chống trùng bằng `eventId` duy nhất, hợp nhất khoảng thời gian xem (`watchedRanges`), hoàn thành đơn điệu (`completedAt` không lùi). | Tua video nhanh quá ngưỡng, gửi trùng hoặc mở 2 tab không cộng sai tiến độ. | Must |
+| **FR-05** | `STUDENT` đã ghi danh; `ADMIN`/`INSTRUCTOR` | Phòng thi Quiz 1 chiều (không quay lại câu trước; câu cuối chuyển thành *Nộp bài*), deadline do server quyết định, autosave từng đáp án, trộn đề/đáp án theo hạt giống phiên, giám sát chống gian lận (`TAB_HIDDEN`, `WINDOW_BLUR`, `FULLSCREEN_EXIT`, tự thu bài khi đạt ngưỡng). Admin/GV xem lượt thi và **reset lượt làm bài** theo từng SV hoặc cả lớp (ghi `AuditLog` + gửi `Notification`). | Không lộ `isCorrect` cho sinh viên; nộp/lưu sau deadline bị từ chối; SV gọi API reset trả `403`. | Must |
+| **FR-06** | `STUDENT` & `ADMIN`/`INSTRUCTOR` | Nộp bài tập tự luận tạo phiên bản bất biến (`revision` 1, 2, ...), tệp đính kèm phải đạt `READY` trước hạn nộp; Giảng viên/Admin chấm điểm `0..100` kèm nhận xét. | Nộp trễ hạn, tệp chưa `READY` hoặc chấm trên revision cũ trả lỗi tương ứng. | Must |
+| **FR-07** | `ADMIN`, `INSTRUCTOR`, `STUDENT` | Không gian lớp học phần chuẩn **UET Courses (Canvas LMS)** 2 cột với Left Panel đầy đủ (`Home`, `Announcements`, `Attendance`, `Assignments`, `Discussions`, `Grades`, `People`, `Files`, `Syllabus`, `Outcomes`, `Quizzes`, `Modules`, `Collaborations`, `Class Notebook`, `Course Settings`, `GIFT/QTI Converter`). | Thống nhất giao diện từ cả *Lớp học phần của tôi* và *Quản lý Lớp học phần*; xuất QTI 2.1 hỗ trợ câu hỏi nhiều đáp án (`cardinality="multiple"`). | Must |
+| **FR-08** | `ADMIN`, `INSTRUCTOR` phụ trách | Quản lý danh sách lớp `People`: thêm sinh viên bằng **Email / Gmail** (tự tạo tài khoản `STUDENT` mới nếu Gmail chưa tồn tại) hoặc xóa khỏi lớp; **Điểm danh `Roll Call Attendance`** (`PRESENT=1.0`, `LATE=0.75`, `EXCUSED=0.75`, `ABSENT=0.0`) tự động đồng bộ vào Sổ điểm lớp (`10% Chuyên cần + 30% Bài tập + 60% Quiz`) và Bảng điểm GPA/CPA (`A+..F`, hệ 4). | Thêm/xóa sinh viên ghi `AuditLog`; không cho xóa giảng viên chủ lớp; công thức điểm chuyên cần chính xác tới 1 chữ số thập phân. | Must |
+| **FR-09** | `STUDENT`, `ADMIN` | Tự động lập hóa đơn học phí theo số tín chỉ đăng ký, sinh mã **VietQR** đối soát duy nhất và xác nhận thanh toán. | Thanh toán lại hóa đơn đã trả đảm bảo idempotent, không thu trùng. | Must |
+| **FR-10** | Mọi vai trò | Đăng ký tài khoản luôn gán vai trò `STUDENT`; phiên dùng `HttpOnly; SameSite=Lax` Cookie + `X-CSRF-Token` Double-Submit; chống dò mật khẩu qua Redis Rate-Limiter; đẩy thông báo thời gian thực qua SSE + Redis Pub/Sub. | Truyền `role: "ADMIN"` trong body đăng ký bị bỏ qua/từ chối; thiếu CSRF trả `403`; vượt ngưỡng đăng nhập trả `429`. | Must |
 
 ---
 
-## 3. Yêu cầu Phi chức năng (Non-Functional Requirements)
+## 4. Danh mục Ca sử dụng (Use Cases) & Kịch bản Chính
+
+| Mã UC | Tên Ca sử dụng | Actor | Luồng chính | Hậu điều kiện | Nhánh ngoại lệ chính |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UC-01** | Quản trị & Xuất bản Lớp học phần | `ADMIN`, `INSTRUCTOR` | Tạo bản nháp -> Thêm chương/bài -> Tải PDF/MP4 qua vùng cách ly -> Chờ `READY` -> Xuất bản (`PUBLISHED`) | Lớp hiển thị trên cổng đăng ký | Non-owner `403`; tệp nhiễm độc/sai định dạng -> `FAILED` |
+| **UC-02** | Đăng ký Học phần (Tín chỉ) | `STUDENT` | Tìm lớp -> Bấm đăng ký -> Transaction kiểm tra 5 quy tắc (sĩ số, 24 TC, TKB, tiên quyết CN8) | Tạo `Enrollment = ACTIVE` + snapshot bài bắt buộc | Race condition khóa `FOR UPDATE`; trùng lịch/thiếu tiên quyết `409` |
+| **UC-03** | Học tập Video HLS / PDF & Tiến độ | `STUDENT` | Mở lớp -> Xin Presigned URL -> Tải trực tiếp từ MinIO -> Gửi heartbeat / đánh dấu đã đọc | Cập nhật `LessonProgress` đơn điệu (`<= 100%`) | URL hết hạn -> xin URL mới; gửi trùng `eventId` -> bỏ qua an toàn |
+| **UC-04** | Thi trắc nghiệm 1 chiều & Reset lượt | `STUDENT`, `ADMIN`, `INSTRUCTOR` | Bắt đầu lượt -> Autosave -> Chuyển câu 1 chiều -> Nộp bài -> Chấm điểm server. Admin/GV xem lượt & Reset nếu cần | Lưu điểm, `AuditLog`, thông báo SSE | Chạm ngưỡng vi phạm -> tự thu bài; lưu sau deadline -> `422` |
+| **UC-05** | Nộp & Chấm Bài tập (Assignment) | `STUDENT`, `ADMIN`, `INSTRUCTOR` | Tải tệp `READY` -> Nộp tạo `revision` -> GV/Admin chấm điểm & nhận xét | Lưu điểm, cập nhật Sổ điểm & gửi thông báo | Nộp sau hạn chót bị từ chối; non-owner `403` |
+| **UC-06** | Quản lý Lớp `People` & Điểm danh `Roll Call` | `ADMIN`, `INSTRUCTOR` | Thêm SV qua Email/Gmail hoặc xóa SV -> Tạo buổi điểm danh -> Tích trạng thái & lưu | Đồng bộ sĩ số, điểm chuyên cần hệ 10 & GPA/CPA | Email không hợp lệ `422`; tài khoản đích là GV/Admin `409` |
+| **UC-07** | Thanh toán Học phí VietQR | `STUDENT`, `ADMIN` | Xem hóa đơn tín chỉ -> Quét/xác nhận VietQR -> Cập nhật trạng thái `PAID` | Ghi nhận `TuitionPayment` & khóa thanh toán lặp | Hóa đơn đã thanh toán không thu trùng |
+| **UC-08** | Quản trị Học vụ & Kiểm toán | `ADMIN` | Mở/đóng cổng học kỳ, đăng bảng tin, điều tiết trạng thái lớp (`SUSPENDED`/`ARCHIVED`) | Hiệu lực ngay ở request kế tiếp + ghi `AuditLog` | Thiếu CSRF `403`; vai trò thấp hơn `403` |
+
+---
+
+## 5. Sơ đồ Máy trạng thái (State Machines)
+
+### Vòng đời Lớp học phần (`Course.status`)
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> PUBLISHED: publish [hợp lệ]
+  PUBLISHED --> ARCHIVED: GV phụ trách / Admin lưu trữ
+  PUBLISHED --> SUSPENDED: Admin tạm ngưng
+  SUSPENDED --> PUBLISHED: Admin khôi phục
+  ARCHIVED --> [*]
+```
+
+### Quy trình Xác thực Học liệu (`MediaAsset.status`)
+```mermaid
+stateDiagram-v2
+  [*] --> QUARANTINED
+  QUARANTINED --> PROCESSING: complete [HEAD metadata khớp]
+  PROCESSING --> READY: Magic bytes + ClamAV sạch (+ HLS nếu MP4)
+  PROCESSING --> FAILED: Lỗi định dạng hoặc phát hiện mã độc
+```
+
+### Vòng đời Lượt thi Quiz (`QuizAttempt.status`)
+```mermaid
+stateDiagram-v2
+  [*] --> IN_PROGRESS
+  IN_PROGRESS --> SUBMITTED: Nộp bài hoặc tự thu bài do vi phạm
+  IN_PROGRESS --> EXPIRED: Hết thời gian server
+  SUBMITTED --> [*]: (Hoặc Admin/GV Reset lượt)
+  EXPIRED --> [*]: (Hoặc Admin/GV Reset lượt)
+```
+
+---
+
+## 6. Yêu cầu Phi chức năng (Non-Functional Requirements)
 
 | Mã | Nhóm | Yêu cầu cụ thể |
 | :--- | :--- | :--- |
-| **NFR-01** | Bảo mật | Xác thực bằng Cookie `HttpOnly; SameSite=Lax`, chống CSRF Double-Submit, kiểm soát quyền sở hữu ở tầng Service (`PolicyService`), tải học liệu bằng Presigned URL ngắn hạn (5–10 phút), quét mã độc ClamAV. |
-| **NFR-02** | Hiệu năng & Mở rộng | Hỗ trợ phát video HLS Adaptive Bitrate (`1080p/720p/360p`), đẩy thông báo thời gian thực qua SSE kết hợp Redis Pub/Sub, giới hạn tần suất request phân tán qua Redis. |
-| **NFR-03** | Khả năng sử dụng & Tiếng Việt | Giao diện 100% tiếng Việt nhất quán, dùng font **Be Vietnam Pro** tự lưu trữ (WOFF2 offline, đủ dấu tiếng Việt ở độ đậm `400–800`), tương thích Desktop và Mobile. |
-| **NFR-04** | Khả năng kiểm toán | Mọi hành động nhạy cảm (đổi trạng thái lớp, thêm/xóa sinh viên khỏi lớp, reset lượt thi Quiz, vi phạm phòng thi) đều được ghi nhận vào bảng `audit_logs`. |
+| **NFR-01** | Bảo mật | Session lưu dạng `HttpOnly; SameSite=Lax`, chỉ lưu băm SHA-256 trong DB; mọi thao tác ghi bắt buộc `X-CSRF-Token`; tải học liệu bằng Presigned URL TTL 5–10 phút; quét mã độc ClamAV; không lộ `isCorrect` ở API học viên. |
+| **NFR-02** | Hiệu năng & Mở rộng | Phát video HLS Adaptive Bitrate (`1080p/720p/360p`), thông báo thời gian thực SSE + Redis Pub/Sub, Rate-Limiter phân tán Redis. |
+| **NFR-03** | Trải nghiệm & Tiếng Việt | Giao diện 100% tiếng Việt, font **Be Vietnam Pro** tự lưu trữ nội bộ (WOFF2 offline đủ dấu tiếng Việt ở độ đậm `400–800`), tương thích Desktop và Mobile (`>= 360px`). |
+| **NFR-04** | Khả năng kiểm toán | Ghi nhận đầy đủ `actorId`, `action`, `resourceType`, `resourceId`, `requestId`, `metadata` đã lọc thông tin nhạy cảm vào bảng `audit_logs`. |

@@ -1,23 +1,24 @@
 # 03. Tài liệu Thiết kế Hệ thống & Phần mềm (SDD)
 
-Tài liệu này mô tả kiến trúc tổng thể, lược đồ cơ sở dữ liệu, danh mục API, thiết kế bảo mật và hệ thống giao diện (Design System) của **LearnFlow**.
+Tài liệu này hợp nhất đầy đủ thiết kế kiến trúc (`03_ARCHITECTURE`), mô hình dữ liệu & giao dịch (`04_DATA_MODEL`), mô hình đe dọa bảo mật (Threat Model) và đặc tả giao diện UX (`05_UX_SPEC`) của hệ thống **LearnFlow University Web Portal & LMS**.
 
 ---
 
-## 1. Kiến trúc Hệ thống (System Architecture)
+## 1. Kiến trúc Hệ thống & Biên giới Module
 
+### Sơ đồ Kiến trúc Tổng thể (Container View)
 ```mermaid
 flowchart TB
     Client["Web Client (React 19 + Vite + Self-hosted Be Vietnam Pro)"]
-    API["REST & SSE API Server (NestJS 12 + Zod Contracts)"]
+    API["REST & SSE API Server (NestJS 12 Modular Monolith)"]
     Worker["Async Media Worker (BullMQ + FFmpeg HLS + ClamAV)"]
     PG[("PostgreSQL 17 (Prisma 7 ORM)")]
     Redis[("Redis 8 (Rate-Limit + SSE Pub/Sub + Queue)")]
     MinIO[("MinIO S3 (Private Bucket: PDF, MP4, HLS)")]
     ClamAV["ClamAV Antivirus Daemon"]
 
-    Client -- "HTTPS / Cookie + X-CSRF-Token + SSE" --> API
-    Client -- "Presigned PUT / GET URL" --> MinIO
+    Client -- "Cookie + X-CSRF-Token + SSE" --> API
+    Client -- "Direct Presigned PUT / GET Bytes" --> MinIO
     API --> PG
     API --> Redis
     API --> MinIO
@@ -27,49 +28,175 @@ flowchart TB
     Worker --> ClamAV
 ```
 
-### Cấu trúc Monorepo (`pnpm workspaces`)
-- `apps/web`: Ứng dụng SPA React 19 + TypeScript + Vite (`http://localhost:5173`), proxy `/api` tới API server.
-- `apps/api`: Máy chủ NestJS 12 (`http://localhost:3000/api/v1`), tổ chức theo module nghiệp vụ độc lập (`auth`, `academic`, `announcements`, `courses`, `course-workspace`, `curriculum`, `learning`, `quizzes`, `assignments`, `gradebook`, `tuition`, `dashboard`, `notifications`, `health`).
-- `apps/worker`: Tiến trình nền xử lý outbox `MEDIA_VALIDATE`, quét virus ClamAV, xác thực magic bytes PDF/MP4 và băm video HLS ABR bằng `FFmpeg`.
-- `packages/contracts`: Schema kiểm duyệt dữ liệu bằng **Zod v4** và kiểu TypeScript dùng chung giữa API và Web.
-- `packages/db`: Prisma 7 Schema, lịch sử migration PostgreSQL và kịch bản `seed.ts`.
-- `infra/`: Cấu hình `compose.yaml` (PostgreSQL, Redis, MinIO, ClamAV) và các `Dockerfile` triển khai production.
+### Luồng Control Plane & Media Data Plane
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as API (NestJS)
+  participant S as MinIO S3 (Private)
+  participant W as Media Worker + ClamAV/FFmpeg
+  B->>A: Yêu cầu upload / playback (Cookie + CSRF)
+  A->>A: Kiểm tra Auth + Policy (ADMIN > INSTRUCTOR > STUDENT)
+  A-->>B: Cấp Presigned URL ngắn hạn (5-10 phút)
+  B->>S: PUT / GET bytes trực tiếp (API không proxy bytes)
+  B->>A: POST /complete (xác nhận tải xong)
+  A->>S: HEAD object đối chiếu dung lượng & Content-Type
+  A->>W: Ghi Outbox MEDIA_VALIDATE -> BullMQ
+  W->>S: Tải kiểm tra magic bytes, quét ClamAV & băm HLS ABR
+  W->>A: Cập nhật MediaAsset = READY / FAILED
+```
 
----
+### Biên giới Các Module (Modular Monolith — `apps/api/src`)
 
-## 2. Thiết kế Cơ sở Dữ liệu (Data Model)
-
-Lược đồ chuẩn đặt tại [`packages/db/prisma/schema.prisma`](../packages/db/prisma/schema.prisma). Các nhóm bảng chính:
-
-| Nhóm nghiệp vụ | Các bảng PostgreSQL chính | Ghi chú thiết kế |
+| Module | Trách nhiệm cốt lõi | Phụ thuộc chính |
 | :--- | :--- | :--- |
-| **Người dùng & Phiên** | `users`, `sessions`, `audit_logs`, `notifications` | Lưu `token_hash` & `csrf_hash` (SHA-256), mã hóa mật khẩu `scrypt`. |
-| **Học vụ & Lớp học phần** | `semesters`, `courses`, `course_modules`, `course_module_links`, `lessons`, `lesson_versions`, `media_assets`, `academic_announcements` | `courses` lưu mã lớp (`INT3306_1`), tín chỉ, thứ/tiết/phòng, sĩ số tối đa và chuẩn đầu ra `outcomes` (JSON). |
-| **Đăng ký & Tiến độ** | `enrollments`, `lesson_progress`, `progress_events`, `outbox_events` | `enrollments` khóa duy nhất `(user_id, course_id)` và lưu danh sách bài bắt buộc tại thời điểm đăng ký. |
-| **Không gian UET Courses** | `course_announcements`, `course_announcement_replies`, `course_discussions`, `course_discussion_posts`, `student_course_notes` | Phục vụ thông báo lớp, phản hồi, diễn đàn thảo luận và Class Notebook cá nhân. |
-| **Điểm danh Roll Call** | `attendance_sessions`, `attendance_records` | Enum `AttendanceStatus` (`PRESENT`, `LATE`, `EXCUSED`, `ABSENT`), khóa duy nhất `(session_id, student_id)`. |
-| **Khảo thí & Bài tập** | `quizzes`, `quiz_questions`, `quiz_options`, `quiz_attempts`, `quiz_attempt_answers`, `quiz_proctor_events`, `assignments`, `assignment_submissions` | Xóa `quiz_attempts` tự động cascade `quiz_attempt_answers` và `quiz_proctor_events` khi Admin/GV reset lượt thi. |
-| **CTĐT CN8 & Học phí** | `curriculum_programs`, `curriculum_courses`, `tuition_invoices`, `tuition_payments` | Lưu đồ thị môn tiên quyết CN8 và lịch sử hóa đơn/giao dịch VietQR. |
+| `auth` | Đăng ký/đăng nhập `scrypt`, phiên `HttpOnly`, CSRF Double-Submit, `PolicyService` (`ADMIN > INSTRUCTOR`), Redis Login Rate-Limiter | `database`, `common/redis` |
+| `academic` & `announcements` | Quản lý Học kỳ, Hồ sơ MSSV, Bảng tin Phòng Đào tạo | `auth`, `database` |
+| `courses` | Vòng đời lớp học phần, chương/bài học, đăng ký tín chỉ (`FOR UPDATE`, 5 quy tắc), Presigned Media | `auth`, `database`, `curriculum` |
+| `course-workspace` | Không gian chuẩn UET Courses (`Home`, `Announcements`, `Discussions`, `People` thêm/xóa SV qua Gmail, `Roll Call Attendance`, `Files`, `Notebook`, `GIFT/QTI`) | `auth`, `database`, `notifications` |
+| `curriculum` | Cây chương trình đào tạo CN8 - UET (28 môn) & kiểm tra đồ thị môn tiên quyết | `auth`, `database` |
+| `learning` | Playback ACL cho Video HLS/PDF, theo dõi tiến độ đơn điệu & hợp nhất `watchedRanges` | `auth`, `database`, `courses/media` |
+| `quizzes` | Cấu hình đề, phòng thi 1 chiều, autosave, chấm điểm server, chống gian lận proctoring & **Reset lượt thi** | `auth`, `database`, `notifications` |
+| `assignments` & `gradebook` | Phiên bản nộp bài bất biến, chấm điểm, Sổ điểm lớp (`10% Roll Call + 30% Assignment + 60% Quiz`), Bảng điểm GPA/CPA | `auth`, `database`, `notifications` |
+| `tuition` | Tính học phí tín chỉ, tạo hóa đơn & thanh toán đối soát VietQR | `auth`, `database` |
+| `notifications` & `dashboard` | Outbox/Thông báo người dùng, luồng Realtime SSE + Redis Pub/Sub, thống kê Dashboard theo vai trò | `auth`, `database`, `common/redis` |
 
 ---
 
-## 3. Danh mục REST & SSE API Chính (`/api/v1`)
+## 2. Mô hình Dữ liệu (ERD), Ràng buộc & Giao dịch
 
-| Nhóm | Endpoint tiêu biểu | Chức năng |
+### Sơ đồ Thực thể Quan hệ (Logical ERD)
+```mermaid
+erDiagram
+  USER ||--o{ SESSION : has
+  USER ||--o{ COURSE : owns
+  SEMESTER ||--o{ COURSE : schedules
+  COURSE ||--o{ COURSE_MODULE : contains
+  COURSE_MODULE ||--o{ LESSON : contains
+  COURSE_MODULE ||--o{ COURSE_MODULE_LINK : links
+  LESSON ||--o{ LESSON_VERSION : versions
+  MEDIA_ASSET ||--o{ LESSON_VERSION : supplies
+  USER ||--o{ ENROLLMENT : enrolls
+  COURSE ||--o{ ENROLLMENT : receives
+  ENROLLMENT ||--o{ LESSON_PROGRESS : tracks
+  COURSE ||--o{ ATTENDANCE_SESSION : conducts
+  ATTENDANCE_SESSION ||--o{ ATTENDANCE_RECORD : records
+  LESSON ||--o| QUIZ : has
+  QUIZ ||--o{ QUIZ_QUESTION : contains
+  QUIZ_QUESTION ||--o{ QUIZ_OPTION : offers
+  QUIZ ||--o{ QUIZ_ATTEMPT : attempts
+  QUIZ_ATTEMPT ||--o{ QUIZ_ATTEMPT_ANSWER : saves
+  QUIZ_ATTEMPT ||--o{ QUIZ_PROCTOR_EVENT : logs
+  LESSON ||--o| ASSIGNMENT : has
+  ASSIGNMENT ||--o{ ASSIGNMENT_SUBMISSION : receives
+  USER ||--o{ TUITION_INVOICE : billed
+  TUITION_INVOICE ||--o{ TUITION_PAYMENT : paid_by
+  USER ||--o{ NOTIFICATION : receives
+  USER ||--o{ AUDIT_LOG : actors
+```
+
+### Từ điển Dữ liệu & Ràng buộc Toàn vẹn (Data Dictionary)
+Lược đồ chuẩn được định nghĩa tại [`packages/db/prisma/schema.prisma`](../packages/db/prisma/schema.prisma). Toàn bộ khóa chính là `UUID`, mốc thời gian lưu `timestamptz` UTC:
+
+| Thực thể | Ràng buộc & Chỉ mục cốt lõi |
+| :--- | :--- |
+| `User` / `Session` | `email` chuẩn hóa `unique`; `Session` chỉ lưu `tokenHash` & `csrfHash` (SHA-256), kiểm tra `revokedAt` và `expiresAt` ở mỗi request. |
+| `Course` / `CourseModule` / `Lesson` | `Course.slug` unique; `(courseId, position)` và `(moduleId, position)` unique; `outcomes` lưu JSON chuẩn đầu ra `CLO1..CLOn`. |
+| `MediaAsset` | `objectKey` unique; chỉ cho phép gắn vào `LessonVersion` khi `status = READY` và khớp `courseId`, `kind`. |
+| `Enrollment` / `LessonProgress` | `(userId, courseId)` unique; `(enrollmentId, lessonId)` unique; `ProgressEvent.eventId` unique để chống ghi trùng tiến độ. |
+| `AttendanceSession` / `AttendanceRecord` | `(sessionId, studentId)` unique; trạng thái `PRESENT / LATE / EXCUSED / ABSENT`; xóa buổi điểm danh cascade toàn bộ bản ghi con. |
+| `QuizAttempt` / `QuizAttemptAnswer` / `QuizProctorEvent` | `(quizId, userId, attemptNo)` unique; `(attemptId, questionId)` unique; `QuizOption.isCorrect` **không bao giờ** xuất qua DTO sinh viên; xóa `QuizAttempt` tự động `onDelete: Cascade` sang đáp án và log vi phạm. |
+| `TuitionInvoice` / `CurriculumCourse` | `(userId, semesterId)` unique cho hóa đơn học phí; `CurriculumCourse.prerequisiteCodes` lưu danh sách mã học phần tiên quyết CN8. |
+
+### Đặc tả Giao dịch & Xử lý Tranh chấp (Transactions & Concurrency)
+
+| Thao tác | Cơ chế khóa & Transaction | Bảo vệ Race Condition / Lỗi |
 | :--- | :--- | :--- |
-| **Auth** | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | Xác thực, cấp Cookie HttpOnly và CSRF token. |
-| **Courses** | `GET /courses`, `GET /courses/mine`, `POST /courses`, `POST /courses/:id/enroll`, `DELETE /courses/:id/enroll`, `POST /courses/:id/status` | Danh mục, quản trị lớp học phần, đăng ký/hủy tín chỉ. |
-| **Workspace** | `GET /courses/:id/workspace`, `GET/POST /courses/:id/course-announcements`, `GET/POST /courses/:id/discussions`, `GET /courses/:id/files`, `GET/PUT /courses/:id/notebook` | Không gian môn học chuẩn UET Courses. |
-| **People & Roll Call** | `GET/POST /courses/:id/people`, `DELETE /courses/:id/people/:studentId`, `GET /courses/:id/attendance`, `POST/PUT/DELETE /courses/:id/attendance/sessions...` | Thêm/xóa sinh viên bằng Email/Gmail và điểm danh lớp. |
-| **Learning & Media** | `POST /courses/:id/media/uploads`, `POST /courses/:id/media/:assetId/complete`, `GET /lessons/:id/playback`, `POST /lessons/:id/progress-events` | Tải học liệu cách ly, phát Video HLS/PDF qua Presigned URL và ghi tiến độ. |
-| **Quiz & Reset** | `PUT/GET /lessons/:id/quiz`, `POST /lessons/:id/quiz/attempts`, `PUT /quiz-attempts/:id/answers/:qId`, `POST /quiz-attempts/:id/submit`, `POST /quiz-attempts/:id/proctor-events`, `GET /lessons/:id/quiz/attempts`, `DELETE /lessons/:id/quiz/attempts/students/:studentId`, `DELETE /lessons/:id/quiz/attempts` | Thi trắc nghiệm 1 chiều có giám sát và quản lý/reset lượt thi. |
-| **Assignments & Grades** | `PUT/GET /lessons/:id/assignment`, `POST /lessons/:id/assignment/submissions`, `PATCH /assignment-submissions/:id/grade`, `GET /gradebook/my-transcript`, `GET /gradebook/courses/:id` | Nộp/chấm bài tập, bảng điểm CPA sinh viên và sổ điểm lớp. |
-| **CTĐT, Học phí & SSE** | `GET /curriculum/cn8`, `GET /tuition/my-invoice`, `POST /tuition/invoices/:id/pay-vietqr`, `GET /notifications/stream` | Cây CTĐT CN8, học phí VietQR và luồng thông báo SSE. |
+| **Đăng ký Học phần (`enroll`)** | `BEGIN` + `SELECT ... FROM courses WHERE id = $1 FOR UPDATE` | Khóa dòng lớp học phần trước khi đếm sĩ số, kiểm tra 24 TC, TKB và tiên quyết CN8; tránh vượt sĩ số tối đa. |
+| **Lưu & Nộp bài Quiz** | Transaction + kiểm tra `status = IN_PROGRESS` và `now < deadlineAt` | Tránh lưu đè sau khi nộp hoặc hết giờ; chấm điểm 1 lần duy nhất trên server. |
+| **Reset Lượt làm bài Quiz** | `BEGIN` -> `deleteMany(quizAttempt)` + reset `LessonProgress.completedAt` + `AuditLog.create` | Nguyên tử giữa việc xóa lượt thi, xóa cờ hoàn thành và ghi nhật ký kiểm toán. |
+| **Cập nhật Tiến độ Video/PDF** | `SELECT ... FROM lesson_progress ... FOR UPDATE` + `ProgressEvent.eventId` unique | Chống trùng lặp event, chặn tua bất thường và đảm bảo `completedAt` đơn điệu. |
+
+```mermaid
+sequenceDiagram
+  participant C as Client(s)
+  participant A as API
+  participant D as PostgreSQL
+  C->>A: Lưu đáp án / Nộp bài (đồng thời)
+  A->>D: BEGIN + kiểm tra trạng thái QuizAttempt
+  alt Lưu thắng khi đang IN_PROGRESS & trước deadline
+    A->>D: Upsert QuizAttemptAnswer + COMMIT
+  else Nộp bài / Hết giờ thắng
+    A->>D: Chấm điểm server + cập nhật SUBMITTED/EXPIRED + COMMIT
+  end
+  A-->>C: Trả kết quả xác nhận hoặc từ chối 409/422
+```
 
 ---
 
-## 4. Thiết kế Giao diện & Kiểu chữ (Design System)
+## 3. Mô hình Đe dọa Bảo mật (Threat Model)
 
-- **Typography**: Toàn bộ giao diện sử dụng biến dùng chung `--font-ui: 'Be Vietnam Pro', system-ui, sans-serif;` (tự lưu trữ 15 tệp WOFF2 cho độ đậm `400–800` trong `apps/web/public/fonts/be-vietnam-pro/` kèm giấy phép SIL OFL 1.1, khai báo `@font-face` với `font-display: swap` trong `apps/web/src/fonts.css`). Các phần tử biểu mẫu (`button`, `input`, `select`, `textarea`) kế thừa `font: inherit;`; nội dung mã dùng `--font-mono`.
-- **Bảng màu**: Phong cách Cổng Đào tạo Đại học (`#003366` Navy chủ đạo, `#0284c7` Accent, `#f1f5f9` nền tổng thể, `#ffffff` thẻ nội dung).
-- **Responsive**: Lưới 2 cột thích ứng trên Desktop và thu gọn 1 cột có cuộn ngang bảng an toàn (`overflow-x: auto` trên `.portal-table-card`, `min-width: 0` trên `.portal-workspace`) cho thiết bị di động (`<= 960px`).
+| Mối đe dọa | Biện pháp phòng thủ đã cài đặt |
+| :--- | :--- |
+| **Leo thang đặc quyền (Role Escalation)** | API đăng ký bỏ qua/từ chối trường `role`, luôn tạo `STUDENT`; phân quyền kiểm tra ở tầng Service qua `PolicyService`. |
+| **IDOR (Truy cập chéo tài nguyên)** | Mọi truy vấn lớp học phần, bài nộp, điểm danh, lượt thi đều ràng buộc theo `ownerId` / `enrollment` (ngoại trừ `ADMIN`). |
+| **CSRF & Đánh cắp Session (XSS)** | Cookie `HttpOnly; SameSite=Lax`; mọi request `POST/PUT/PATCH/DELETE` bắt buộc đối chiếu SHA-256 của header `X-CSRF-Token`. |
+| **Tải tệp độc hại / Giả mạo loại tệp** | Chỉ nhận `application/pdf` và `video/mp4`; tải lên `quarantine/`, kiểm tra magic bytes & quét ClamAV trước khi chuyển `READY`. |
+| **Lộ đáp án Quiz** | Tách biệt hoàn toàn projection cho sinh viên (`QuizAttemptView` không chứa `isCorrect`). |
+| **Tấn công Brute-Force đăng nhập** | Giới hạn tần suất đăng nhập phân tán trên Redis (`LoginRateLimiterService`, trả `429 Too Many Requests`). |
+
+---
+
+## 4. Đặc tả Giao diện & Hệ thống Thiết kế (UX Spec & Design System)
+
+### Hệ thống Kiểu chữ & Màu sắc
+- **Font giao diện**: Biến dùng chung `--font-ui: 'Be Vietnam Pro', system-ui, sans-serif;` tự lưu trữ 15 tệp WOFF2 (`400–800`, đủ 3 tập ký tự `vietnamese`, `latin-ext`, `latin`) tại `apps/web/public/fonts/be-vietnam-pro/` kèm giấy phép SIL OFL 1.1 (`OFL.txt`) và `@font-face` (`font-display: swap`) trong `apps/web/src/fonts.css`.
+- **Kế thừa & Mã nguồn**: `button, input, select, textarea { font: inherit; }`; mã học phần/MSSV/mã nguồn dùng `--font-mono`.
+- **Bảng màu**: Navy học thuật `#003366`, Accent `#0284c7`, nền trang `#f1f5f9`, thẻ nội dung `#ffffff`.
+
+### Khung Bố cục Chính (Wireframes)
+
+#### Không gian Lớp học phần 2 cột chuẩn UET Courses (`LearningPlayer.tsx`)
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│ UET LEARNFLOW PORTAL   [Học kỳ I 2026-2027]      🔔  [Vai trò] Đăng xuất │
+├──────────────────┬───────────────────────────────────────────────────┤
+│ Học kỳ I 26-27   │ INT3306_1 › Phát triển ứng dụng Web   [Tiến độ %] │
+│ ▎Home            │ ───────────────────────────────────────────────── │
+│  Announcements   │ Recent Announcements                              │
+│  Attendance      │ • 👤 Báo cáo Bài tập lớn số 2...       Posted on  │
+│  Assignments     │      ↩ Reply                                      │
+│  Discussions     │                                    [Collapse All] │
+│  Grades          │ ┌───────────────────────────────────────────────┐ │
+│  People          │ │ ▾ Nội dung 1: Giới thiệu tổng quan            │ │
+│  Files           │ │   📎 Giáo trình HTTP & Cookie Security.pdf    │ │
+│  Syllabus        │ │   🚀 Kiểm tra Giữa kỳ (Phòng thi Giám sát)    │ │
+│  Outcomes        │ │   🔗 Link đăng ký nhóm Bài tập lớn số 2 ⧉     │ │
+│  Quizzes         │ └───────────────────────────────────────────────┘ │
+│  Modules         │                                                   │
+│  Collaborations  │ (Với ADMIN / INSTRUCTOR có thêm: Course Settings, │
+│  Class Notebook  │  Thêm/Xóa SV bằng Gmail, Điểm danh, Reset Quiz)   │
+│  Course Settings │                                                   │
+└──────────────────┴───────────────────────────────────────────────────┘
+```
+
+#### Phòng thi Quiz 1 chiều có Giám sát (`QuizPlayer.tsx`)
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│ Phòng thi Giám sát · Lượt 1/3 · Vi phạm: 0/3       ⏱ Còn 14:22       │
+│ Trạng thái lưu: ✓ Đã tự động lưu đáp án                              │
+├──────────────────────────────────────────────────────────────────────┤
+│ Câu 2 / 3 (10 điểm): Nội dung câu hỏi trắc nghiệm...                 │
+│  ( ) A. Lựa chọn 1                                                   │
+│  (●) B. Lựa chọn 2                                                   │
+│  ( ) C. Lựa chọn 3                                                   │
+│  ( ) D. Lựa chọn 4                                                   │
+├──────────────────────────────────────────────────────────────────────┤
+│ (Không có nút quay lại câu trước)       [Câu tiếp → / Nộp bài thi]   │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+### Hành vi UX & Khả năng Tiếp cận (Accessibility / Responsive)
+- **Trạng thái rõ ràng**: Mọi màn hình bảo vệ đều có đủ trạng thái `loading`, `empty`, `error` (`role="alert"`), `status` (`role="status"`) và thông báo chỉ hiển thị thành công sau khi server xác nhận.
+- **Tải học liệu 4 bước**: Hiển thị trực quan tiến trình `Tạo vùng tải an toàn -> Tải vào vùng cách ly -> Quét & xác thực -> READY`.
+- **Responsive Mobile (`<= 960px`)**: Sidebar chuyển về 1 cột, `.portal-workspace` đặt `min-width: 0`, bảng dữ liệu đặt `overflow-x: auto` trong `.portal-table-card`, thanh điều hướng `.portal-topbar` tự co giãn chiều cao tránh cắt chữ tiếng Việt.
