@@ -1,16 +1,7 @@
 import 'dotenv/config';
-import { randomBytes, scrypt as nodeScrypt } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { promisify } from 'node:util';
 import { createPrismaClient } from '@learnflow/db';
-
-const scrypt = promisify(nodeScrypt);
-
-async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16).toString('hex');
-  const derived = (await scrypt(password, salt, 64)) as Buffer;
-  return `scrypt$${salt}$${derived.toString('hex')}`;
-}
+import { hashPassword } from '../auth/password.js';
 
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
@@ -157,6 +148,9 @@ async function main() {
       }),
     );
 
+    // Ngắt kết nối Prisma của script trước đợt cao tải để không tranh connection pool với API server trên Cloud
+    await prisma.$disconnect();
+
     // Warm-up 1 request catalog để đánh giá tỷ lệ Redis X-Cache HIT trong đợt cao tải
     await fetch(`${apiBase}/courses`);
 
@@ -203,7 +197,7 @@ async function main() {
           return;
         }
         const attempt = (await started.res.json()) as {
-          attemptId: string;
+          id: string;
           questions: Array<{ id: string; options: Array<{ id: string }> }>;
         };
         startMetrics.push({ ok: true, ms: started.ms, status: started.res.status });
@@ -213,7 +207,7 @@ async function main() {
           const picked = q.options[0];
           if (!picked) continue;
           const saved = await timedFetch(
-            `${apiBase}/quiz-attempts/${attempt.attemptId}/answers/${q.id}`,
+            `${apiBase}/quiz-attempts/${attempt.id}/answers/${q.id}`,
             {
               method: 'PUT',
               headers: commonHeaders,
@@ -224,11 +218,12 @@ async function main() {
             ok: saved.res.ok,
             ms: saved.ms,
             status: saved.res.status,
+            ...(saved.res.ok ? {} : { error: await saved.res.text() }),
           });
         }
 
         // 5d. Nộp bài thi & chấm điểm
-        const submitted = await timedFetch(`${apiBase}/quiz-attempts/${attempt.attemptId}/submit`, {
+        const submitted = await timedFetch(`${apiBase}/quiz-attempts/${attempt.id}/submit`, {
           method: 'POST',
           headers: commonHeaders,
         });
@@ -247,62 +242,72 @@ async function main() {
     const rps = (totalRequests / (totalBurstMs / 1000)).toFixed(1);
 
     // 6. Kiểm tra tính toàn vẹn dữ liệu trong PostgreSQL
-    const submittedCount = await prisma.quizAttempt.count({
-      where: { quizId: quiz.id, userId: { in: loadUserIds }, status: 'SUBMITTED' },
-    });
+    const verifyPrisma = createPrismaClient(databaseUrl);
+    try {
+      const submittedCount = await verifyPrisma.quizAttempt.count({
+        where: { quizId: quiz.id, userId: { in: loadUserIds }, status: 'SUBMITTED' },
+      });
 
-    const summarize = (name: string, list: PhaseMetric[]) => {
-      const sorted = list.map((m) => m.ms).sort((a, b) => a - b);
-      const passed = list.filter((m) => m.ok).length;
-      const errRate = list.length > 0 ? (((list.length - passed) / list.length) * 100).toFixed(1) : '0.0';
-      return {
-        Phase: name,
-        Requests: list.length,
-        Success: `${passed}/${list.length}`,
-        'Error%': `${errRate}%`,
-        'p50(ms)': percentile(sorted, 50),
-        'p95(ms)': percentile(sorted, 95),
-        'max(ms)': percentile(sorted, 100),
+      const summarize = (name: string, list: PhaseMetric[]) => {
+        const sorted = list.map((m) => m.ms).sort((a, b) => a - b);
+        const passed = list.filter((m) => m.ok).length;
+        const errRate = list.length > 0 ? (((list.length - passed) / list.length) * 100).toFixed(1) : '0.0';
+        return {
+          Phase: name,
+          Requests: list.length,
+          Success: `${passed}/${list.length}`,
+          'Error%': `${errRate}%`,
+          'p50(ms)': percentile(sorted, 50),
+          'p95(ms)': percentile(sorted, 95),
+          'max(ms)': percentile(sorted, 100),
+        };
       };
-    };
 
-    const cacheHits = catalogMetrics.filter((m) => m.cacheHeader === 'HIT').length;
-    const cacheRatio =
-      catalogMetrics.length > 0 ? ((cacheHits / catalogMetrics.length) * 100).toFixed(1) : '0.0';
+      const cacheHits = catalogMetrics.filter((m) => m.cacheHeader === 'HIT').length;
+      const cacheRatio =
+        catalogMetrics.length > 0 ? ((cacheHits / catalogMetrics.length) * 100).toFixed(1) : '0.0';
 
-    console.log('\n--- KẾT QUẢ LOAD TEST CAO TẢI QUIZ ---');
-    console.table([
-      summarize('1. Read Catalog (Cached)', catalogMetrics),
-      summarize('2. Start Quiz Attempt', startMetrics),
-      summarize('3. Autosave Answers', saveMetrics),
-      summarize('4. Submit & Grade Quiz', submitMetrics),
-    ]);
+      console.log('\n--- KẾT QUẢ LOAD TEST CAO TẢI QUIZ ---');
+      console.table([
+        summarize('1. Read Catalog (Cached)', catalogMetrics),
+        summarize('2. Start Quiz Attempt', startMetrics),
+        summarize('3. Autosave Answers', saveMetrics),
+        summarize('4. Submit & Grade Quiz', submitMetrics),
+      ]);
 
-    console.log(`Tổng thời gian đợt tải : ${(totalBurstMs / 1000).toFixed(2)}s`);
-    console.log(`Tổng số HTTP requests  : ${totalRequests} (~${rps} req/s)`);
-    console.log(`Redis X-Cache HIT rate : ${cacheHits}/${catalogMetrics.length} (${cacheRatio}%)`);
-    console.log(
-      `Toàn vẹn DB (SUBMITTED): ${submittedCount}/${userCount} ${
-        submittedCount === userCount ? '✓ PASS (0 duplicate / 0 lost write)' : '✗ MISMATCH'
-      }`,
-    );
+      console.log(`Tổng thời gian đợt tải : ${(totalBurstMs / 1000).toFixed(2)}s`);
+      console.log(`Tổng số HTTP requests  : ${totalRequests} (~${rps} req/s)`);
+      console.log(`Redis X-Cache HIT rate : ${cacheHits}/${catalogMetrics.length} (${cacheRatio}%)`);
+      console.log(
+        `Toàn vẹn DB (SUBMITTED): ${submittedCount}/${userCount} ${
+          submittedCount === userCount ? '✓ PASS (0 duplicate / 0 lost write)' : '✗ MISMATCH'
+        }`,
+      );
 
-    // 7. Dọn dữ liệu load-test (mặc định bật để giữ DB sạch)
-    if (!keepData) {
-      await prisma.quizAttempt.deleteMany({
-        where: { quizId: quiz.id, userId: { in: loadUserIds } },
-      });
-      await prisma.enrollment.deleteMany({
-        where: { courseId: course.id, userId: { in: loadUserIds } },
-      });
-      await prisma.user.deleteMany({
-        where: { id: { in: loadUserIds } },
-      });
-      console.log(`Đã dọn sạch ${userCount} tài khoản load-test sau khi chạy.\n`);
-    }
+      const sampleErr = [...startMetrics, ...saveMetrics, ...submitMetrics].find((m) => !m.ok);
+      if (sampleErr) {
+        console.log(`Mẫu lỗi gặp phải: HTTP ${sampleErr.status} — ${sampleErr.error ?? 'unknown'}`);
+      }
 
-    if (submittedCount !== userCount) {
-      process.exitCode = 1;
+      // 7. Dọn dữ liệu load-test (mặc định bật để giữ DB sạch)
+      if (!keepData) {
+        await verifyPrisma.quizAttempt.deleteMany({
+          where: { quizId: quiz.id, userId: { in: loadUserIds } },
+        });
+        await verifyPrisma.enrollment.deleteMany({
+          where: { courseId: course.id, userId: { in: loadUserIds } },
+        });
+        await verifyPrisma.user.deleteMany({
+          where: { id: { in: loadUserIds } },
+        });
+        console.log(`Đã dọn sạch ${userCount} tài khoản load-test sau khi chạy.\n`);
+      }
+
+      if (submittedCount !== userCount) {
+        process.exitCode = 1;
+      }
+    } finally {
+      await verifyPrisma.$disconnect();
     }
   } finally {
     await prisma.$disconnect();

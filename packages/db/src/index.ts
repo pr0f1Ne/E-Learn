@@ -16,10 +16,15 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
   // pg-connection-string v2.8+ coi sslmode=require như verify-full và ghi đè ssl.rejectUnauthorized
   const normalizedUrl = new URL(databaseUrl);
   normalizedUrl.searchParams.delete('sslmode');
+  const isSessionPooler = databaseUrl.includes('pooler.supabase.com');
+  const poolMax = Number(process.env.DB_POOL_MAX ?? (isSessionPooler ? 6 : 10));
   return new PrismaClient({
     adapter: new PrismaPg({
       connectionString: normalizedUrl.toString(),
       ssl: { rejectUnauthorized: false },
+      max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 6,
+      connectionTimeoutMillis: 15_000,
+      idleTimeoutMillis: 30_000,
     }),
   });
 }

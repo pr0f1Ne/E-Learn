@@ -277,7 +277,7 @@ export class QuizzesService {
       });
 
       return this.mapAttemptView(newAttempt, lesson.quiz!, {});
-    });
+    }, { maxWait: 15_000, timeout: 15_000 });
   }
 
   /**

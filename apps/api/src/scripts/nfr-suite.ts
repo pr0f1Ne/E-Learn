@@ -411,7 +411,7 @@ async function main() {
     passed: metricsRes.res.ok && Boolean(metrics && metrics.totalRequests >= 3),
     metric: metrics
       ? `reqs=${metrics.totalRequests}, avg=${metrics.avgLatencyMs}ms, p95=${metrics.p95LatencyMs}ms, tokens=${metrics.totalInputTokens}in/${metrics.totalOutputTokens}out, cost=$${metrics.totalEstimatedCostUsd}, guardrails=${metrics.guardrailRefusalCount}`
-      : `HTTP ${metricsRes.status}`,
+      : `HTTP ${metricsRes.res.status}`,
   });
 
   // =========================================================================
