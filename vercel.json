@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://learnflow-api.onrender.com/api/:path*"
+      "destination": "https://learnflow-api-1uhd.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
