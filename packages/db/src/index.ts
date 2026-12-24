@@ -9,10 +9,17 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
     databaseUrl.includes('supabase.co') ||
     databaseUrl.includes('supabase.com');
 
+  if (!requiresSsl) {
+    return new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+  }
+
+  // pg-connection-string v2.8+ coi sslmode=require như verify-full và ghi đè ssl.rejectUnauthorized
+  const normalizedUrl = new URL(databaseUrl);
+  normalizedUrl.searchParams.delete('sslmode');
   return new PrismaClient({
     adapter: new PrismaPg({
-      connectionString: databaseUrl,
-      ...(requiresSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+      connectionString: normalizedUrl.toString(),
+      ssl: { rejectUnauthorized: false },
     }),
   });
 }

@@ -25,8 +25,14 @@ export class HealthService {
       databaseUrl.includes('neon.tech') ||
       databaseUrl.includes('supabase.co') ||
       databaseUrl.includes('supabase.com');
+    let connectionString = databaseUrl;
+    if (requiresSsl) {
+      const parsed = new URL(databaseUrl);
+      parsed.searchParams.delete('sslmode');
+      connectionString = parsed.toString();
+    }
     const client = new Client({
-      connectionString: databaseUrl,
+      connectionString,
       ...(requiresSsl ? { ssl: { rejectUnauthorized: false } } : {}),
       connectionTimeoutMillis: 4_000,
       query_timeout: 4_000,
