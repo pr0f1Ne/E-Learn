@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { AiGenerateGiftResponse, ApiError, AuthSessionResponse } from '@learnflow/contracts';
 
 const SAMPLE_GIFT = `// Ngân hàng câu hỏi chuẩn Moodle GIFT - UET
 ::Cau_1_Bao_Mat:: Cờ Cookie nào giúp ngăn mã JavaScript đọc session token khi xảy ra XSS? {
@@ -110,9 +111,57 @@ function buildQtiXmlClient(questions: ParsedQuestion[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<questestinterop standard="QTI-2.1">\n${items}\n</questestinterop>`;
 }
 
-export function GiftConverterTool({ mode }: { mode: 'moodle' | 'qti' }) {
+export function GiftConverterTool({
+  mode,
+  courseId,
+  session,
+}: {
+  mode: 'moodle' | 'qti';
+  courseId?: string;
+  session?: AuthSessionResponse;
+}) {
   const [giftText, setGiftText] = useState(SAMPLE_GIFT);
   const [copied, setCopied] = useState(false);
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiCount, setAiCount] = useState(5);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState('');
+
+  const canUseCopilot =
+    Boolean(courseId && session && (session.user.role === 'INSTRUCTOR' || session.user.role === 'ADMIN'));
+
+  async function handleGenerateGift() {
+    if (!courseId || !session || aiBusy) return;
+    setAiBusy(true);
+    setAiNote('');
+    try {
+      const res = await fetch(`/api/v1/ai/courses/${encodeURIComponent(courseId)}/generate-gift`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': session.csrfToken,
+        },
+        body: JSON.stringify({
+          topic: aiTopic.trim(),
+          questionCount: aiCount,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as ApiError;
+        throw new Error(err.message || 'Không thể sinh câu hỏi GIFT.');
+      }
+      const data = (await res.json()) as AiGenerateGiftResponse;
+      setGiftText(data.giftText);
+      setAiNote(
+        `Đã sinh ${data.questionCount} câu hỏi từ "${data.sourceTitle}" (${data.provider === 'GEMINI' ? 'Gemini AI' : 'Local Copilot'}).`,
+      );
+    } catch (caught) {
+      setAiNote(caught instanceof Error ? caught.message : 'Lỗi gọi Instructor Copilot.');
+    } finally {
+      setAiBusy(false);
+    }
+  }
 
   const parsed = parseGiftClient(giftText);
   const output =
@@ -156,6 +205,51 @@ export function GiftConverterTool({ mode }: { mode: 'moodle' | 'qti' }) {
         Dán nội dung ngân hàng câu hỏi định dạng <strong>Moodle GIFT</strong> bên trái để chuyển đổi tức thì sang{' '}
         {mode === 'qti' ? 'chuẩn IMS QTI 2.1 XML (nhập vào Canvas / UET Courses)' : 'định dạng JSON dùng cho QuizEditor'}.
       </p>
+
+      {canUseCopilot && (
+        <div
+          style={{
+            background: '#eff6ff',
+            border: '1px solid #bfdbfe',
+            borderRadius: '8px',
+            padding: '10px 12px',
+            marginBottom: '12px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '8px',
+            alignItems: 'center',
+          }}
+        >
+          <strong style={{ fontSize: '13px', color: '#1e3a8a' }}>✨ AI Copilot sinh Quiz GIFT:</strong>
+          <input
+            value={aiTopic}
+            onChange={(e) => setAiTopic(e.target.value)}
+            placeholder="Chủ đề (tùy chọn, VD: REST API, Bảo mật…)"
+            style={{ flex: '1 1 200px', padding: '6px 10px', fontSize: '13px' }}
+          />
+          <input
+            type="number"
+            min={1}
+            max={15}
+            value={aiCount}
+            onChange={(e) => setAiCount(Math.max(1, Math.min(15, Number(e.target.value) || 5)))}
+            style={{ width: '64px', padding: '6px 8px', fontSize: '13px' }}
+            aria-label="Số lượng câu hỏi"
+          />
+          <button
+            type="button"
+            className="primary-button"
+            style={{ padding: '6px 12px', fontSize: '13px' }}
+            disabled={aiBusy}
+            onClick={() => void handleGenerateGift()}
+          >
+            {aiBusy ? 'Đang sinh câu hỏi…' : '✨ Sinh từ giáo trình PDF'}
+          </button>
+          {aiNote && (
+            <small style={{ width: '100%', color: '#1e40af', fontSize: '12px' }}>{aiNote}</small>
+          )}
+        </div>
+      )}
 
       <div className="uet-converter-grid">
         <div>

@@ -2,6 +2,8 @@ import { StrictMode, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type {
+  AiCourseTab,
+  AiUiAction,
   ApiError,
   AuthSessionResponse,
   AuthUser,
@@ -21,6 +23,7 @@ import { Timetable } from './Timetable';
 import { StudentTranscript } from './StudentTranscript';
 import { TuitionPortal } from './TuitionPortal';
 import { CurriculumTree } from './CurriculumTree';
+import { AiAssistantWidget } from './AiAssistantWidget';
 
 type AuthMode = 'login' | 'register';
 type PortalSection =
@@ -43,6 +46,40 @@ function App() {
   const [activeSection, setActiveSection] = useState<PortalSection>('dashboard');
   const [selectedSemester, setSelectedSemester] = useState('2026_1');
   const [learningCourseId, setLearningCourseId] = useState<string | null>(null);
+  const [courseDeepLink, setCourseDeepLink] = useState<{
+    tab?: AiCourseTab | null;
+    lessonId?: string | null;
+    key: number;
+  }>({ key: 0 });
+
+  function handleAiUiAction(action: AiUiAction) {
+    if (action.type === 'NAVIGATE_SECTION') {
+      if (
+        session?.user.role !== 'STUDENT' &&
+        (action.section === 'registration' ||
+          action.section === 'my-learning' ||
+          action.section === 'transcript')
+      ) {
+        return;
+      }
+      setLearningCourseId(null);
+      setActiveSection(action.section);
+    } else if (action.type === 'OPEN_COURSE') {
+      setLearningCourseId(action.courseId);
+      setCourseDeepLink((prev) => ({
+        tab: action.tab ?? 'home',
+        lessonId: null,
+        key: prev.key + 1,
+      }));
+    } else if (action.type === 'OPEN_LESSON') {
+      setLearningCourseId(action.courseId);
+      setCourseDeepLink((prev) => ({
+        tab: null,
+        lessonId: action.lessonId,
+        key: prev.key + 1,
+      }));
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -400,36 +437,48 @@ function App() {
               <LearningPlayer
                 courseId={learningCourseId}
                 session={session}
-                onBack={() => setLearningCourseId(null)}
+                initialTab={courseDeepLink.tab ?? null}
+                initialLessonId={courseDeepLink.lessonId ?? null}
+                deepLinkKey={courseDeepLink.key}
+                onBack={() => {
+                  setLearningCourseId(null);
+                  setCourseDeepLink((prev) => ({ tab: null, lessonId: null, key: prev.key + 1 }));
+                }}
               />
-            ) : activeSection === 'my-learning' ? (
+            ) : activeSection === 'my-learning' && session.user.role === 'STUDENT' ? (
               <MyLearning
                 onOpen={setLearningCourseId}
                 onBack={() => setActiveSection('dashboard')}
               />
             ) : activeSection === 'courses' ? (
               <Courses session={session} onBack={() => setActiveSection('dashboard')} />
-            ) : activeSection === 'registration' ? (
+            ) : activeSection === 'registration' && session.user.role === 'STUDENT' ? (
               <CourseRegistration session={session} onOpenCourse={setLearningCourseId} />
             ) : activeSection === 'timetable' ? (
               <Timetable
                 session={session}
                 onOpenCourse={setLearningCourseId}
-                onGoRegister={() => setActiveSection('registration')}
+                {...(session.user.role === 'STUDENT'
+                  ? { onGoRegister: () => setActiveSection('registration') }
+                  : {})}
               />
             ) : activeSection === 'announcements' ? (
               <AcademicAnnouncements session={session} />
-            ) : activeSection === 'transcript' ? (
+            ) : activeSection === 'transcript' && session.user.role === 'STUDENT' ? (
               <StudentTranscript onOpenCourse={setLearningCourseId} />
             ) : activeSection === 'curriculum' ? (
               <CurriculumTree
-                onGoRegister={() => setActiveSection('registration')}
+                {...(session.user.role === 'STUDENT'
+                  ? { onGoRegister: () => setActiveSection('registration') }
+                  : {})}
                 onOpenCourse={setLearningCourseId}
               />
             ) : activeSection === 'tuition' ? (
               <TuitionPortal
                 session={session}
-                onGoRegister={() => setActiveSection('registration')}
+                {...(session.user.role === 'STUDENT'
+                  ? { onGoRegister: () => setActiveSection('registration') }
+                  : {})}
               />
             ) : activeSection === 'profile' ? (
               <AcademicProfile session={session} />
@@ -479,6 +528,13 @@ function App() {
             <AuthPanel mode={authMode} onModeChange={setAuthMode} onAuthenticated={setSession} />
           </aside>
         </div>
+      )}
+      {session && (
+        <AiAssistantWidget
+          session={session}
+          currentCourseId={learningCourseId}
+          onUiAction={handleAiUiAction}
+        />
       )}
     </main>
   );

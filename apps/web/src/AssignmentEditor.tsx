@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AuthSessionResponse } from '@learnflow/contracts';
+import type { AiSuggestGradeResponse, ApiError, AuthSessionResponse } from '@learnflow/contracts';
 
 interface Submission {
   id: string;
@@ -41,6 +41,40 @@ export function AssignmentEditor({
   const [gradingId, setGradingId] = useState<string | null>(null);
   const [scoreInput, setScoreInput] = useState<number>(80);
   const [feedbackInput, setFeedbackInput] = useState<string>('');
+  const [aiGrading, setAiGrading] = useState(false);
+  const [aiSuggestion, setAiSuggestion] = useState<AiSuggestGradeResponse | null>(null);
+
+  async function handleAiSuggestGrade(submission: Submission) {
+    if (aiGrading) return;
+    setAiGrading(true);
+    setError('');
+    try {
+      const res = await fetch(
+        `/api/v1/ai/assignments/${encodeURIComponent(submission.assignmentId)}/suggest-grade`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': session.csrfToken,
+          },
+          body: JSON.stringify({ submissionId: submission.id }),
+        },
+      );
+      if (!res.ok) {
+        const err = (await res.json()) as ApiError;
+        throw new Error(err.message || 'Không thể lấy gợi ý chấm bài.');
+      }
+      const data = (await res.json()) as AiSuggestGradeResponse;
+      setAiSuggestion(data);
+      setScoreInput(data.suggestedScore);
+      setFeedbackInput(data.feedback);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Lỗi AI gợi ý chấm bài.');
+    } finally {
+      setAiGrading(false);
+    }
+  }
 
   useEffect(() => {
     void loadAssignment();
@@ -259,7 +293,36 @@ export function AssignmentEditor({
 
         {gradingId && (
           <div style={{ marginTop: '16px', background: '#f8fafc', padding: '16px', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
-            <h4>Chấm bài cho học viên</h4>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <h4 style={{ margin: 0 }}>Chấm bài cho học viên</h4>
+              {(() => {
+                const activeSub = submissions.find((s) => s.id === gradingId);
+                if (!activeSub) return null;
+                return (
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    style={{ fontSize: '12px', padding: '5px 10px' }}
+                    disabled={aiGrading}
+                    onClick={() => void handleAiSuggestGrade(activeSub)}
+                  >
+                    {aiGrading ? 'Đang phân tích bài nộp…' : '✨ AI gợi ý chấm theo Rubric'}
+                  </button>
+                );
+              })()}
+            </div>
+            {aiSuggestion && aiSuggestion.criteria.length > 0 && (
+              <div style={{ marginTop: '8px', padding: '8px 10px', background: '#eff6ff', borderRadius: '6px', fontSize: '12px' }}>
+                <strong>Gợi ý theo tiêu chí ({aiSuggestion.provider === 'GEMINI' ? 'Gemini AI' : 'Local Copilot'}):</strong>
+                <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
+                  {aiSuggestion.criteria.map((c, idx) => (
+                    <li key={idx}>
+                      <strong>{c.name}</strong>: {c.score}/{c.maxScore} — {c.comment}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '12px', marginTop: '8px' }}>
               <label>
                 Điểm (/{maxScore}):

@@ -16,6 +16,12 @@
   - Quản lý danh sách lớp `People`: Admin và Giảng viên thêm sinh viên bằng **Email / Gmail** (tự tạo tài khoản mới nếu chưa tồn tại) hoặc xóa sinh viên khỏi lớp.
   - **Điểm danh `Roll Call Attendance`**: Điểm danh theo buổi (`PRESENT / LATE / EXCUSED / ABSENT`) tự động đồng bộ vào Sổ điểm lớp (`10% Chuyên cần + 30% Bài tập + 60% Quiz`).
   - **Phòng thi Quiz 1 chiều có giám sát & Reset lượt thi**: Khóa quay lại câu trước, phát hiện vi phạm chuyển tab/thoát fullscreen và tự động thu bài; Admin / Giảng viên có thể **xem và reset lượt làm bài Quiz** cho từng sinh viên hoặc toàn bộ lớp.
+- **Trợ lý AI Điều phối Đa tác tử (LangGraph + RAG `pgvector` + Instructor Copilot)**:
+  - Hỏi đáp bám sát 34 giáo trình PDF (**1.397 chunks** `pgvector`, tự động **Fallback Lexical**) kèm trích dẫn tên tài liệu & số trang.
+  - Chốt chặn 3 lớp: chống gian lận khi đang thi Quiz, chặn **Prompt Injection** (`0 token`), **RAG Abstention Gate** từ chối ngoài phạm vi giáo trình, và **Human-in-the-Loop Confirmation** cho thao tác xóa/reset.
+  - **AI Instructor Copilot**: tự sinh đề trắc nghiệm GIFT Moodle từ PDF, gợi ý chấm điểm Bài tập theo Rubric, và tóm tắt thảo luận lớp.
+  - **Observability & Token Economics**: log JSON có cấu trúc kèm `GET /api/v1/ai/metrics` (độ trễ p95, token input/output, chi phí USD ước tính).
+- **Tối ưu Cloud (Redis Cache-Aside + CDN + AWS Free Tier)**: Cache danh mục & chi tiết khóa học (`X-Cache: HIT/MISS`), hỗ trợ phát PDF/Video HLS qua **Amazon CloudFront CDN** (`CDN_BASE_URL`), và bộ triển khai sẵn cho **AWS Hybrid Free Tier (\$0)**.
 - **Giao diện Tiếng Việt Nhất quán (Offline-ready)**: Toàn bộ ứng dụng sử dụng font **Be Vietnam Pro** tự lưu trữ nội bộ (WOFF2 + giấy phép SIL OFL 1.1).
 
 ---
@@ -102,10 +108,13 @@ Sau khi khởi chạy thành công, truy cập:
 ```bash
 pnpm lint               # Kiểm tra quy chuẩn mã nguồn (ESLint, 0 warnings)
 pnpm typecheck          # Kiểm tra kiểu tĩnh toàn bộ 5 gói monorepo
-pnpm test               # Chạy toàn bộ 22 bộ Unit Tests (Vitest)
+pnpm test               # Chạy toàn bộ 26 bộ Unit Tests / 80 test cases (Vitest)
 pnpm build              # Biên dịch production (contracts, db, api, web, worker)
 pnpm test:integration   # Chạy kiểm thử tích hợp API + PostgreSQL
 pnpm test:e2e           # Chạy kiểm thử E2E
+pnpm ai:reindex         # Lập chỉ mục RAG pgvector cho toàn bộ PDF READY
+pnpm ai:eval            # Bộ chấm điểm AI Tutor (14 tình huống + Token Economics)
+pnpm load:quiz          # Load test cao tải Quiz đồng thời (30+ sinh viên)
 ```
 
 ---
@@ -115,7 +124,10 @@ pnpm test:e2e           # Chạy kiểm thử E2E
 Toàn bộ tài liệu dự án được chuẩn hóa gọn gàng tại thư mục [`docs/`](./docs/):
 
 1. [**01. Quy trình Phát triển Phần mềm (SDLC) & Kế hoạch Triển khai**](./docs/01_SDLC.md)
-2. [**02. Đặc tả Yêu cầu Phần mềm (SRS)**](./docs/02_SRS.md)
+2. [**02. Đặc tả Yêu cầu Phần mềm (SRS) & Ca sử dụng**](./docs/02_SRS.md)
 3. [**03. Tài liệu Thiết kế Hệ thống & Phần mềm (SDD)**](./docs/03_SYSTEM_DESIGN.md)
 4. [**04. Chiến lược Kiểm thử, Ma trận Truy vết (RTM) & Báo cáo Nghiệm thu**](./docs/04_TESTING_AND_QA.md)
 5. [**05. Hướng dẫn Triển khai (Deployment) & Vận hành Hệ thống**](./docs/05_DEPLOYMENT_AND_OPERATIONS.md)
+6. [**06. Đặc tả Kiến trúc AI & Lộ trình Triển khai (LearnFlow AI v2)**](./docs/06_AI_ARCHITECTURE_AND_ROADMAP.md)
+7. [**07. Hướng dẫn Deploy lên AWS Hybrid Free Tier (\$0)**](./docs/07_AWS_FREE_TIER_DEPLOY.md)
+8. [**Đặc tả API OpenAPI 3 (`openapi.yaml`)**](./docs/openapi.yaml)

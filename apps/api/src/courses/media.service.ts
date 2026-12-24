@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   GetObjectCommand,
@@ -14,8 +14,10 @@ import { DatabaseService } from '../database/database.service.js';
 @Injectable()
 export class MediaService {
   private readonly bucket = requireEnvironment('S3_BUCKET');
+  private readonly cdnBaseUrl = process.env.CDN_BASE_URL?.trim().replace(/\/+$/, '') || null;
+  private readonly cdnSigningSecret = process.env.CDN_SIGNING_SECRET?.trim() || null;
   private readonly client = new S3Client({
-    endpoint: requireEnvironment('S3_ENDPOINT'),
+    ...(process.env.S3_ENDPOINT?.trim() ? { endpoint: process.env.S3_ENDPOINT.trim() } : {}),
     region: requireEnvironment('S3_REGION'),
     forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
     credentials: {
@@ -25,6 +27,35 @@ export class MediaService {
   });
 
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
+
+  /**
+   * Tạo URL phát nội dung tối ưu:
+   * - Nếu có CDN_BASE_URL (CloudFront / Cloudflare R2 CDN): phát qua lớp CDN edge (kèm chữ ký HMAC nếu bật CDN_SIGNING_SECRET).
+   * - Mặc định (local MinIO / S3 trực tiếp): cấp Presigned URL có thời hạn ngắn.
+   */
+  async buildPlaybackUrl(objectKey: string, expiresInSeconds: number): Promise<string> {
+    if (this.cdnBaseUrl) {
+      const normalizedKey = objectKey
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+      const base = `${this.cdnBaseUrl}/${normalizedKey}`;
+      if (!this.cdnSigningSecret) {
+        return base;
+      }
+      const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
+      const sig = createHmac('sha256', this.cdnSigningSecret)
+        .update(`${objectKey}:${exp}`)
+        .digest('hex');
+      return `${base}?exp=${exp}&sig=${sig}`;
+    }
+
+    return await getSignedUrl(
+      this.client,
+      new GetObjectCommand({ Bucket: this.bucket, Key: objectKey }),
+      { expiresIn: expiresInSeconds },
+    );
+  }
 
   async createUpload(
     ownerId: string,
@@ -96,11 +127,7 @@ export class MediaService {
     variants?: Array<{ label: string; resolution: string; bandwidthKbps: number; url: string }>;
   }> {
     const expiresIn = 5 * 60;
-    const url = await getSignedUrl(
-      this.client,
-      new GetObjectCommand({ Bucket: this.bucket, Key: asset.objectKey }),
-      { expiresIn },
-    );
+    const url = await this.buildPlaybackUrl(asset.objectKey, expiresIn);
 
     if (asset.kind !== 'VIDEO') {
       return {
@@ -113,11 +140,7 @@ export class MediaService {
 
     let hlsMasterUrl: string | null = null;
     if (asset.hlsManifestKey) {
-      hlsMasterUrl = await getSignedUrl(
-        this.client,
-        new GetObjectCommand({ Bucket: this.bucket, Key: asset.hlsManifestKey }),
-        { expiresIn },
-      );
+      hlsMasterUrl = await this.buildPlaybackUrl(asset.hlsManifestKey, expiresIn);
     }
 
     const rawVariants = Array.isArray(asset.hlsVariants)
@@ -139,11 +162,7 @@ export class MediaService {
     if (rawVariants.length > 0) {
       for (const v of rawVariants) {
         if (!v.playlistKey || !v.label) continue;
-        const variantUrl = await getSignedUrl(
-          this.client,
-          new GetObjectCommand({ Bucket: this.bucket, Key: v.playlistKey }),
-          { expiresIn },
-        );
+        const variantUrl = await this.buildPlaybackUrl(v.playlistKey, expiresIn);
         variants.push({
           label: v.label,
           resolution: v.resolution ?? '1280x720',

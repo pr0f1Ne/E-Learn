@@ -83,10 +83,18 @@ function setSessionCookie(response: Response, token: string): void {
 }
 
 function sessionCookieOptions() {
+  const webOrigin = (process.env.WEB_ORIGIN ?? '').trim();
+  const isHttpsOrigin = webOrigin.startsWith('https://');
+  const secure =
+    process.env.COOKIE_SECURE === 'true'
+      ? true
+      : process.env.COOKIE_SECURE === 'false'
+        ? false
+        : process.env.NODE_ENV === 'production' && (isHttpsOrigin || !webOrigin);
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production',
+    secure,
     path: '/',
   };
 }

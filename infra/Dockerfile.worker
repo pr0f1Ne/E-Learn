@@ -5,9 +5,11 @@ RUN corepack enable && corepack prepare pnpm@11.25.0 --activate
 
 FROM base AS builder
 WORKDIR /app
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json eslint.config.mjs ./
+COPY .npmrc pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json eslint.config.mjs ./
 COPY packages/contracts/package.json ./packages/contracts/
 COPY packages/db/package.json ./packages/db/
+COPY apps/api/package.json ./apps/api/
+COPY apps/web/package.json ./apps/web/
 COPY apps/worker/package.json ./apps/worker/
 
 RUN pnpm install --frozen-lockfile

@@ -35,7 +35,7 @@ export function Timetable({
 }: {
   session: AuthSessionResponse;
   onOpenCourse: (courseId: string) => void;
-  onGoRegister: () => void;
+  onGoRegister?: () => void;
 }) {
   const [blocks, setBlocks] = useState<TimetableBlock[]>([]);
   const [onlineClasses, setOnlineClasses] = useState<
@@ -151,7 +151,7 @@ export function Timetable({
             trực tiếp vào ô môn học để mở không gian lớp học trực tuyến (LMS).
           </p>
         </div>
-        {!isInstructor && (
+        {session.user.role === 'STUDENT' && onGoRegister && (
           <button type="button" className="primary-button" onClick={onGoRegister}>
             + Đăng ký / Điều chỉnh Học phần
           </button>

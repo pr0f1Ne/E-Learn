@@ -16,12 +16,13 @@ const mediaQueue = new Queue('learnflow-media', { connection });
 const media = createMediaProcessor({
   databaseUrl: process.env.DATABASE_URL!,
   bucket: process.env.S3_BUCKET!,
-  endpoint: process.env.S3_ENDPOINT!,
+  endpoint: process.env.S3_ENDPOINT?.trim() || undefined,
   region: process.env.S3_REGION!,
   forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
   accessKeyId: process.env.S3_ACCESS_KEY!,
   secretAccessKey: process.env.S3_SECRET_KEY!,
-  clamAvHost: process.env.CLAMAV_HOST!,
+  clamAvEnabled: process.env.CLAMAV_ENABLED !== 'false',
+  clamAvHost: process.env.CLAMAV_HOST?.trim() || undefined,
   clamAvPort: Number(process.env.CLAMAV_PORT ?? 3310),
 });
 const worker = new Worker(

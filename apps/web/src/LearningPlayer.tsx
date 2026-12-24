@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type {
+  AiSummarizeDiscussionResponse,
   ApiError,
   AuthSessionResponse,
   CourseAnnouncementView,
@@ -62,13 +63,19 @@ export function LearningPlayer({
   courseId,
   session,
   onBack,
+  initialTab = null,
+  initialLessonId = null,
+  deepLinkKey = 0,
 }: {
   courseId: string;
   session: AuthSessionResponse;
   onBack: () => void;
+  initialTab?: CourseNavTab | null;
+  initialLessonId?: string | null;
+  deepLinkKey?: number;
 }) {
   const [workspace, setWorkspace] = useState<CourseWorkspaceResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<CourseNavTab>('home');
+  const [activeTab, setActiveTab] = useState<CourseNavTab>(initialTab ?? 'home');
   const [selectedLesson, setSelectedLesson] = useState<CourseWorkspaceLessonItem | null>(null);
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const [progress, setProgress] = useState<CourseProgressResponse | null>(null);
@@ -100,6 +107,31 @@ export function LearningPlayer({
   const [newDiscContent, setNewDiscContent] = useState('');
   const [openDiscId, setOpenDiscId] = useState<string | null>(null);
   const [discReplyText, setDiscReplyText] = useState('');
+  const [discSummaries, setDiscSummaries] = useState<
+    Record<string, AiSummarizeDiscussionResponse>
+  >({});
+  const [summarizingDiscId, setSummarizingDiscId] = useState<string | null>(null);
+
+  async function handleSummarizeDiscussion(discussionId: string) {
+    if (summarizingDiscId) return;
+    setSummarizingDiscId(discussionId);
+    try {
+      const res = await fetch(
+        `/api/v1/ai/courses/${encodeURIComponent(courseId)}/discussions/${encodeURIComponent(discussionId)}/summarize`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'X-CSRF-Token': session.csrfToken },
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as AiSummarizeDiscussionResponse;
+        setDiscSummaries((prev) => ({ ...prev, [discussionId]: data }));
+      }
+    } finally {
+      setSummarizingDiscId(null);
+    }
+  }
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -142,6 +174,24 @@ export function LearningPlayer({
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  // Hỗ trợ AI Assistant điều hướng thẳng vào đúng tab hoặc đúng bài Quiz / PDF / Assignment
+  useEffect(() => {
+    if (!workspace) return;
+    if (initialLessonId) {
+      const found = workspace.modules
+        .flatMap((m) => m.lessons)
+        .find((l) => l.id === initialLessonId);
+      if (found) {
+        setSelectedLesson(found);
+        return;
+      }
+    }
+    if (initialTab) {
+      setSelectedLesson(null);
+      setActiveTab(initialTab);
+    }
+  }, [workspace, initialTab, initialLessonId, deepLinkKey]);
 
   // Nạp dữ liệu lười theo từng tab trong Left Panel
   useEffect(() => {
@@ -1026,13 +1076,45 @@ export function LearningPlayer({
                       </small>
                     </div>
                     <p style={{ margin: '6px 0', fontSize: '14px', color: '#334155' }}>{d.content}</p>
-                    <button
-                      type="button"
-                      className="uet-reply-link"
-                      onClick={() => setOpenDiscId(openDiscId === d.id ? null : d.id)}
-                    >
-                      💬 Thảo luận ({d.posts.length})
-                    </button>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="uet-reply-link"
+                        onClick={() => setOpenDiscId(openDiscId === d.id ? null : d.id)}
+                      >
+                        💬 Thảo luận ({d.posts.length})
+                      </button>
+                      <button
+                        type="button"
+                        className="uet-reply-link"
+                        disabled={summarizingDiscId === d.id}
+                        onClick={() => void handleSummarizeDiscussion(d.id)}
+                      >
+                        {summarizingDiscId === d.id ? '⏳ Đang tóm tắt…' : '✨ AI tóm tắt'}
+                      </button>
+                    </div>
+                    {discSummaries[d.id] && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          padding: '8px 10px',
+                          background: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          borderRadius: '8px',
+                          fontSize: '13px',
+                        }}
+                      >
+                        <strong style={{ color: '#1e3a8a' }}>✨ Tóm tắt AI:</strong>{' '}
+                        <span>{discSummaries[d.id]!.summary}</span>
+                        {discSummaries[d.id]!.keyQuestions.length > 0 && (
+                          <ul style={{ margin: '6px 0 0', paddingLeft: '18px', fontSize: '12px' }}>
+                            {discSummaries[d.id]!.keyQuestions.map((q, idx) => (
+                              <li key={idx}>{q}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                     {openDiscId === d.id && (
                       <div className="uet-reply-box">
                         {d.posts.map((p) => (
@@ -1240,7 +1322,7 @@ export function LearningPlayer({
                         <td>{f.kind}</td>
                         <td>{formatBytes(f.sizeBytes)}</td>
                         <td>{formatCanvasDate(f.createdAt)}</td>
-                        <td>
+                        <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                           {f.lessonId && (
                             <button
                               type="button"
@@ -1251,6 +1333,23 @@ export function LearningPlayer({
                               }}
                             >
                               Mở xem
+                            </button>
+                          )}
+                          {f.kind === 'PDF' && (
+                            <button
+                              type="button"
+                              className="uet-collapse-btn"
+                              onClick={() => {
+                                window.dispatchEvent(
+                                  new CustomEvent('learnflow:ai-ask', {
+                                    detail: {
+                                      prompt: `Tóm tắt và giải thích kiến thức trọng tâm trong tài liệu "${f.lessonTitle ?? f.assetId}" của môn ${course?.courseCode ?? ''}`,
+                                    },
+                                  }),
+                                );
+                              }}
+                            >
+                              ✨ Hỏi AI
                             </button>
                           )}
                         </td>
@@ -1356,9 +1455,9 @@ export function LearningPlayer({
               </div>
             </div>
           ) : activeTab === 'gift-moodle' ? (
-            <GiftConverterTool mode="moodle" />
+            <GiftConverterTool mode="moodle" courseId={courseId} session={session} />
           ) : (
-            <GiftConverterTool mode="qti" />
+            <GiftConverterTool mode="qti" courseId={courseId} session={session} />
           )}
         </main>
       </div>

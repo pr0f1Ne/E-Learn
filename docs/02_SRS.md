@@ -36,7 +36,8 @@ Xây dựng nền tảng **Cổng thông tin Đào tạo Đại học & LMS** ch
 | Soạn Quiz, Assignment, Chấm bài & **Reset lượt thi Quiz** | **Mọi lớp** | Lớp mình phụ trách | Làm bài / Nộp bài |
 | Xem Sổ điểm Lớp học phần (`Course Gradebook`) | **Mọi lớp** | Lớp mình phụ trách | Xem bảng điểm cá nhân |
 | Quản lý Học phí & Xác nhận VietQR | Toàn hệ thống | Không | Xem & Thanh toán cá nhân |
-| Đăng ký / Hủy học phần, Xem TKB Tuần, Cây CTĐT CN8 | Xem CTĐT | Xem Lịch dạy & CTĐT | Toàn quyền cá nhân |
+| Đăng ký / Hủy học phần, Xem TKB Tuần, Cây CTĐT CN8 | Chỉ xem CTĐT (**không được đăng ký môn**) | Chỉ xem Lịch dạy & CTĐT (**không được đăng ký môn**) | Toàn quyền cá nhân |
+| Trợ lý AI Tutor (RAG giáo trình, Cố vấn CN8, Điều phối) | Quản trị lớp + Copilot + Xem `/ai/metrics` | Quản trị lớp phụ trách + Copilot + Xem `/ai/metrics` | Hỏi đáp học liệu lớp đã ghi danh + Cố vấn CN8 |
 
 ---
 
@@ -54,6 +55,8 @@ Xây dựng nền tảng **Cổng thông tin Đào tạo Đại học & LMS** ch
 | **FR-08** | `ADMIN`, `INSTRUCTOR` phụ trách | Quản lý danh sách lớp `People`: thêm sinh viên bằng **Email / Gmail** (tự tạo tài khoản `STUDENT` mới nếu Gmail chưa tồn tại) hoặc xóa khỏi lớp; **Điểm danh `Roll Call Attendance`** (`PRESENT=1.0`, `LATE=0.75`, `EXCUSED=0.75`, `ABSENT=0.0`) tự động đồng bộ vào Sổ điểm lớp (`10% Chuyên cần + 30% Bài tập + 60% Quiz`) và Bảng điểm GPA/CPA (`A+..F`, hệ 4). | Thêm/xóa sinh viên ghi `AuditLog`; không cho xóa giảng viên chủ lớp; công thức điểm chuyên cần chính xác tới 1 chữ số thập phân. | Must |
 | **FR-09** | `STUDENT`, `ADMIN` | Tự động lập hóa đơn học phí theo số tín chỉ đăng ký, sinh mã **VietQR** đối soát duy nhất và xác nhận thanh toán. | Thanh toán lại hóa đơn đã trả đảm bảo idempotent, không thu trùng. | Must |
 | **FR-10** | Mọi vai trò | Đăng ký tài khoản luôn gán vai trò `STUDENT`; phiên dùng `HttpOnly; SameSite=Lax` Cookie + `X-CSRF-Token` Double-Submit; chống dò mật khẩu qua Redis Rate-Limiter; đẩy thông báo thời gian thực qua SSE + Redis Pub/Sub. | Truyền `role: "ADMIN"` trong body đăng ký bị bỏ qua/từ chối; thiếu CSRF trả `403`; vượt ngưỡng đăng nhập trả `429`. | Must |
+| **FR-11** | Mọi vai trò (phân quyền theo role) | **Trợ lý AI Điều phối & RAG Tutor**: tìm kiếm học liệu PDF theo quyền truy cập lớp (`pgvector` + Fallback Lexical) kèm trích dẫn trang; LangGraph đa tác tử (`RAG_TUTOR`, `ACADEMIC_ADVISOR`, `PORTAL_OPS`); chốt chặn ngoài phạm vi (Pre-guard + System Prompt + RAG Abstention Gate), chống Prompt Injection, khóa giải đề khi đang thi Quiz `IN_PROGRESS` và xác nhận 2 bước (Human-in-the-Loop) với thao tác nhạy cảm. | Student không gọi được tool quản trị (`403`) và không RAG được lớp chưa ghi danh; câu hỏi ngoài phạm vi hoặc tấn công Prompt Injection bị từ chối ở tầng `0 token`; rate limit 30 req/5 phút/user. | Should |
+| **FR-12** | `ADMIN`, `INSTRUCTOR` phụ trách | **AI Instructor Copilot & Observability**: sinh đề trắc nghiệm GIFT Moodle từ học liệu PDF, gợi ý chấm điểm Assignment theo Rubric, tóm tắt luồng Thảo luận lớp; giám sát `latencyMs`, `inputTokens/outputTokens`, chi phí USD ước tính qua `GET /api/v1/ai/metrics`. | Student gọi endpoint Copilot hoặc `/ai/metrics` bị chặn `403`; tự động fallback cục bộ nếu Gemini gián đoạn. | Should |
 
 ---
 
@@ -69,6 +72,7 @@ Xây dựng nền tảng **Cổng thông tin Đào tạo Đại học & LMS** ch
 | **UC-06** | Quản lý Lớp `People` & Điểm danh `Roll Call` | `ADMIN`, `INSTRUCTOR` | Thêm SV qua Email/Gmail hoặc xóa SV -> Tạo buổi điểm danh -> Tích trạng thái & lưu | Đồng bộ sĩ số, điểm chuyên cần hệ 10 & GPA/CPA | Email không hợp lệ `422`; tài khoản đích là GV/Admin `409` |
 | **UC-07** | Thanh toán Học phí VietQR | `STUDENT`, `ADMIN` | Xem hóa đơn tín chỉ -> Quét/xác nhận VietQR -> Cập nhật trạng thái `PAID` | Ghi nhận `TuitionPayment` & khóa thanh toán lặp | Hóa đơn đã thanh toán không thu trùng |
 | **UC-08** | Quản trị Học vụ & Kiểm toán | `ADMIN` | Mở/đóng cổng học kỳ, đăng bảng tin, điều tiết trạng thái lớp (`SUSPENDED`/`ARCHIVED`) | Hiệu lực ngay ở request kế tiếp + ghi `AuditLog` | Thiếu CSRF `403`; vai trò thấp hơn `403` |
+| **UC-09** | Hỏi đáp AI Tutor & Copilot | `STUDENT`, `INSTRUCTOR`, `ADMIN` | Gửi yêu cầu SSE -> Kiểm tra thi/Injection/Scope -> RAG `pgvector` có trích dẫn hoặc gọi tool (xác nhận 2 bước nếu xóa/reset) -> Ghi telemetry token/cost | Trả lời bám sát tài liệu kèm trích dẫn trang; cập nhật `/api/v1/ai/metrics` | Ngoài phạm vi/Injection -> từ chối `0 token`; sai quyền -> `403`; hết quota -> `LOCAL_FALLBACK` |
 
 ---
 
@@ -111,6 +115,6 @@ stateDiagram-v2
 | Mã | Nhóm | Yêu cầu cụ thể |
 | :--- | :--- | :--- |
 | **NFR-01** | Bảo mật | Session lưu dạng `HttpOnly; SameSite=Lax`, chỉ lưu băm SHA-256 trong DB; mọi thao tác ghi bắt buộc `X-CSRF-Token`; tải học liệu bằng Presigned URL TTL 5–10 phút; quét mã độc ClamAV; không lộ `isCorrect` ở API học viên. |
-| **NFR-02** | Hiệu năng & Mở rộng | Phát video HLS Adaptive Bitrate (`1080p/720p/360p`), thông báo thời gian thực SSE + Redis Pub/Sub, Rate-Limiter phân tán Redis. |
+| **NFR-02** | Hiệu năng & Mở rộng | Redis Cache-Aside (`X-Cache: HIT/MISS`) cho tải đọc lớn, phát video HLS Adaptive Bitrate (`1080p/720p/360p`) qua Object Storage + CDN (`CDN_BASE_URL`), thông báo thời gian thực SSE + Redis Pub/Sub, Rate-Limiter phân tán Redis, chiến lược Autoscale stateless API & BullMQ Worker. |
 | **NFR-03** | Trải nghiệm & Tiếng Việt | Giao diện 100% tiếng Việt, font **Be Vietnam Pro** tự lưu trữ nội bộ (WOFF2 offline đủ dấu tiếng Việt ở độ đậm `400–800`), tương thích Desktop và Mobile (`>= 360px`). |
 | **NFR-04** | Khả năng kiểm toán | Ghi nhận đầy đủ `actorId`, `action`, `resourceType`, `resourceId`, `requestId`, `metadata` đã lọc thông tin nhạy cảm vào bảng `audit_logs`. |

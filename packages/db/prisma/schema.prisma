@@ -98,6 +98,18 @@ enum AttendanceStatus {
   ABSENT
 }
 
+enum AiMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum AiPendingActionStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
 model User {
   id                    String                 @id @default(uuid()) @db.Uuid
   email                 String                 @unique @db.VarChar(320)
@@ -129,6 +141,8 @@ model User {
   studentCourseNotes        StudentCourseNote[]
   attendanceSessionsCreated AttendanceSession[]       @relation("AttendanceCreator")
   attendanceRecords         AttendanceRecord[]
+  aiConversations           AiConversation[]
+  aiPendingActions          AiPendingAction[]
 
   @@map("users")
 }
@@ -193,6 +207,8 @@ model Course {
   discussions         CourseDiscussion[]
   studentNotes        StudentCourseNote[]
   attendanceSessions  AttendanceSession[]
+  aiConversations     AiConversation[]
+  aiDocumentChunks    AiDocumentChunk[]
 
   @@index([status, createdAt])
   @@index([ownerId, status])
@@ -271,6 +287,7 @@ model MediaAsset {
   course      Course      @relation(fields: [courseId], references: [id])
   versions    LessonVersion[]
   assignmentSubmissions AssignmentSubmission[]
+  aiDocumentChunks      AiDocumentChunk[]
 
   @@index([courseId, status])
   @@map("media_assets")
@@ -730,4 +747,75 @@ model StudentCourseNote {
 
   @@unique([userId, courseId])
   @@map("student_course_notes")
+}
+
+model AiConversation {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  courseId       String?           @map("course_id") @db.Uuid
+  title          String            @db.VarChar(200)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course         Course?           @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  messages       AiMessage[]
+  pendingActions AiPendingAction[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String         @id @default(uuid()) @db.Uuid
+  conversationId String         @map("conversation_id") @db.Uuid
+  role           AiMessageRole
+  content        String         @db.Text
+  provider       String?        @db.VarChar(32)
+  model          String?        @db.VarChar(120)
+  toolCalls      Json           @default("[]") @map("tool_calls")
+  citations      Json           @default("[]")
+  uiAction       Json?          @map("ui_action")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+model AiPendingAction {
+  id             String                @id @default(uuid()) @db.Uuid
+  userId         String                @map("user_id") @db.Uuid
+  conversationId String?               @map("conversation_id") @db.Uuid
+  toolName       String                @map("tool_name") @db.VarChar(80)
+  args           Json                  @default("{}")
+  title          String                @db.VarChar(240)
+  description    String                @db.Text
+  status         AiPendingActionStatus @default(PENDING)
+  expiresAt      DateTime              @map("expires_at") @db.Timestamptz
+  resolvedAt     DateTime?             @map("resolved_at") @db.Timestamptz
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   AiConversation?       @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, expiresAt])
+  @@index([conversationId, status])
+  @@map("ai_pending_actions")
+}
+
+model AiDocumentChunk {
+  id           String                      @id @default(uuid()) @db.Uuid
+  courseId     String                      @map("course_id") @db.Uuid
+  mediaAssetId String                      @map("media_asset_id") @db.Uuid
+  title        String                      @db.VarChar(240)
+  pageNumber   Int                         @default(1) @map("page_number")
+  chunkIndex   Int                         @default(0) @map("chunk_index")
+  content      String                      @db.Text
+  embedding    Unsupported("vector(768)")?
+  createdAt    DateTime                    @default(now()) @map("created_at") @db.Timestamptz
+  course       Course                      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  mediaAsset   MediaAsset                  @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+
+  @@unique([mediaAssetId, pageNumber, chunkIndex])
+  @@index([courseId, mediaAssetId])
+  @@map("ai_document_chunks")
 }

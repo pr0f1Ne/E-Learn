@@ -5,7 +5,6 @@ import { dirname, join, resolve } from 'node:path';
 const requiredVariables = [
   'DATABASE_URL',
   'REDIS_URL',
-  'S3_ENDPOINT',
   'S3_REGION',
   'S3_BUCKET',
   'S3_ACCESS_KEY',
@@ -13,9 +12,10 @@ const requiredVariables = [
 ] as const;
 
 export function loadRootEnvironment(): void {
-  const result = config({ path: findWorkspaceFile('.env'), quiet: true });
-  if (result.error && process.env.NODE_ENV !== 'test') {
-    throw new Error('Không tìm thấy .env tại root. Hãy sao chép .env.example thành .env.');
+  // Trong Docker / Cloud (AWS EC2, ECS), biến môi trường được truyền trực tiếp qua container nên không bắt buộc file .env trên đĩa
+  const envPath = findWorkspaceFile('.env');
+  if (existsSync(envPath)) {
+    config({ path: envPath, quiet: true });
   }
   const missing = requiredVariables.filter((name) => !process.env[name]);
   if (missing.length > 0 && process.env.NODE_ENV !== 'test') {

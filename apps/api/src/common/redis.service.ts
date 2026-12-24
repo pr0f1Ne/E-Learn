@@ -71,6 +71,45 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Cache-Aside (Read-Through JSON Cache) cho các API đọc nhiều (catalog, course detail, curriculum)
+   */
+  async getJson<T>(key: string): Promise<T | null> {
+    if (!this.client || !this.ready) return null;
+    try {
+      const raw = await this.client.get(key);
+      if (!raw) return null;
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async setJson(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+    if (!this.client || !this.ready) return;
+    try {
+      await this.client.set(key, JSON.stringify(value), { EX: ttlSeconds });
+    } catch {
+      // Bỏ qua lỗi cache để không ảnh hưởng luồng chính
+    }
+  }
+
+  async deleteByPrefix(prefix: string): Promise<void> {
+    if (!this.client || !this.ready) return;
+    try {
+      let cursor = '0';
+      do {
+        const res = await this.client.scan(cursor, { MATCH: `${prefix}*`, COUNT: 100 });
+        cursor = res.cursor;
+        if (res.keys.length > 0) {
+          await this.client.del(res.keys);
+        }
+      } while (cursor !== '0');
+    } catch {
+      // Fallback an toàn
+    }
+  }
+
   async publish(channel: string, payload: string): Promise<boolean> {
     if (!this.client || !this.ready) return false;
     try {

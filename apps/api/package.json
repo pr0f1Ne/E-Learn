@@ -8,22 +8,29 @@
     "start": "node dist/main.js",
     "storage:init": "tsx src/scripts/init-storage.ts",
     "seed:pdfs": "tsx src/scripts/seed-course-pdfs.ts",
+    "ai:reindex": "tsx --env-file=../../.env src/scripts/reindex-course-pdfs.ts",
+    "ai:smoke": "tsx --env-file=../../.env src/scripts/ai-smoke-test.ts",
+    "ai:eval": "tsx --env-file=../../.env src/scripts/ai-eval.ts",
+    "load:quiz": "tsx --env-file=../../.env src/scripts/quiz-load-test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.922.0",
     "@aws-sdk/s3-request-presigner": "3.922.0",
+    "@langchain/core": "^1.5.5",
+    "@langchain/langgraph": "^1.8.1",
     "@learnflow/contracts": "workspace:*",
     "@learnflow/db": "workspace:*",
     "@nestjs/common": "12.2.0",
     "@nestjs/core": "12.2.0",
     "@nestjs/platform-express": "12.2.0",
+    "bullmq": "5.63.0",
     "dotenv": "17.2.3",
     "pg": "8.16.3",
-    "bullmq": "5.63.0",
     "redis": "5.9.0",
     "reflect-metadata": "0.2.2",
-    "rxjs": "7.8.2"
+    "rxjs": "7.8.2",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@nestjs/cli": "12.0.8",

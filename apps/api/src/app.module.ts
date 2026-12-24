@@ -15,6 +15,7 @@ import { GradebookModule } from './gradebook/gradebook.module.js';
 import { TuitionModule } from './tuition/tuition.module.js';
 import { CurriculumModule } from './curriculum/curriculum.module.js';
 import { CourseWorkspaceModule } from './course-workspace/course-workspace.module.js';
+import { AiModule } from './ai/ai.module.js';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { CourseWorkspaceModule } from './course-workspace/course-workspace.modul
     TuitionModule,
     CurriculumModule,
     CourseWorkspaceModule,
+    AiModule,
   ],
 })
 export class AppModule {}

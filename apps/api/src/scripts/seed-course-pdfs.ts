@@ -315,8 +315,9 @@ async function main(): Promise<void> {
   }
 
   const bucket = requireEnvironment('S3_BUCKET');
+  const endpoint = process.env.S3_ENDPOINT?.trim();
   const s3 = new S3Client({
-    endpoint: requireEnvironment('S3_ENDPOINT'),
+    ...(endpoint ? { endpoint } : {}),
     region: requireEnvironment('S3_REGION'),
     forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
     credentials: {

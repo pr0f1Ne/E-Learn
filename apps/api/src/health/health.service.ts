@@ -18,10 +18,17 @@ export class HealthService {
   }
 
   private async checkPostgres(): Promise<DependencyState> {
+    const databaseUrl = requireEnvironment('DATABASE_URL');
+    const requiresSsl =
+      databaseUrl.includes('rds.amazonaws.com') ||
+      databaseUrl.includes('sslmode=require') ||
+      databaseUrl.includes('neon.tech') ||
+      databaseUrl.includes('supabase.co');
     const client = new Client({
-      connectionString: requireEnvironment('DATABASE_URL'),
-      connectionTimeoutMillis: 1_500,
-      query_timeout: 1_500,
+      connectionString: databaseUrl,
+      ...(requiresSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+      connectionTimeoutMillis: 3_000,
+      query_timeout: 3_000,
     });
     try {
       await client.connect();
@@ -51,8 +58,9 @@ export class HealthService {
   }
 
   private async checkStorage(): Promise<DependencyState> {
+    const endpoint = process.env.S3_ENDPOINT?.trim();
     const client = new S3Client({
-      endpoint: requireEnvironment('S3_ENDPOINT'),
+      ...(endpoint ? { endpoint } : {}),
       region: requireEnvironment('S3_REGION'),
       forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
       credentials: {
@@ -61,7 +69,7 @@ export class HealthService {
       },
     });
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1_500);
+    const timeout = setTimeout(() => controller.abort(), 3_000);
     try {
       await client.send(new HeadBucketCommand({ Bucket: requireEnvironment('S3_BUCKET') }), {
         abortSignal: controller.signal,

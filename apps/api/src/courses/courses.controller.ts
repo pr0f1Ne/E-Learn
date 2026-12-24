@@ -13,6 +13,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
@@ -30,8 +31,9 @@ import type {
   MediaUploadInitResponse,
 } from '@learnflow/contracts';
 import { Prisma } from '@learnflow/db';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AuthService, sessionToken } from '../auth/auth.service.js';
+import { RedisService } from '../common/redis.service.js';
 import { CurriculumService } from '../curriculum/curriculum.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { validatePublish } from './publish-validation.js';
@@ -45,12 +47,36 @@ export class CoursesController {
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(MediaService) private readonly media: MediaService,
     @Optional() @Inject(CurriculumService) private readonly curriculum?: CurriculumService,
+    @Optional() @Inject(RedisService) private readonly redis?: RedisService,
   ) {}
 
+  private async invalidateCourseCache(courseId?: string): Promise<void> {
+    if (!this.redis) return;
+    await this.redis.deleteByPrefix('cache:courses:catalog:');
+    if (courseId) {
+      await this.redis.deleteKey(`cache:courses:detail:${courseId}`);
+    } else {
+      await this.redis.deleteByPrefix('cache:courses:detail:');
+    }
+  }
+
   @Get()
-  async catalog(@Query('q') q?: string): Promise<CourseSummary[]> {
+  async catalog(
+    @Query('q') q?: string,
+    @Res({ passthrough: true }) response?: Response,
+  ): Promise<CourseSummary[]> {
     if (q !== undefined && (typeof q !== 'string' || q.length > 100))
       throw new UnprocessableEntityException('Từ khóa không hợp lệ.');
+
+    const normalizedQuery = q?.trim().toLowerCase() ?? '';
+    const cacheKey = `cache:courses:catalog:${normalizedQuery || '_all_'}`;
+    const cached = await this.redis?.getJson<CourseSummary[]>(cacheKey);
+    if (cached) {
+      response?.setHeader('X-Cache', 'HIT');
+      response?.setHeader('Cache-Control', 'public, max-age=30');
+      return cached;
+    }
+
     const courses = await this.database.client.course.findMany({
       where: {
         status: 'PUBLISHED',
@@ -71,7 +97,11 @@ export class CoursesController {
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       take: 50,
     });
-    return courses.map(toSummary);
+    const summaries = courses.map(toSummary);
+    await this.redis?.setJson(cacheKey, summaries, 60);
+    response?.setHeader('X-Cache', 'MISS');
+    response?.setHeader('Cache-Control', 'public, max-age=30');
+    return summaries;
   }
 
   @Get('mine')
@@ -176,6 +206,7 @@ export class CoursesController {
           _count: { select: { enrollments: { where: { status: 'ACTIVE' } } } },
         },
       });
+      await this.invalidateCourseCache(course.id);
       return toSummary(course);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
@@ -327,6 +358,12 @@ export class CoursesController {
           select: { id: true },
         });
         return { enrollmentId: enrollment.id, created: true };
+      }).then(async (result) => {
+        if (result.created) {
+          await this.invalidateCourseCache(courseId);
+          await this.redis?.deleteByPrefix('cache:curriculum:');
+        }
+        return result;
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -369,13 +406,26 @@ export class CoursesController {
     await this.database.client.enrollment.delete({
       where: { id: enrollment.id },
     });
+    await this.invalidateCourseCache(courseId);
+    await this.redis?.deleteByPrefix('cache:curriculum:');
 
     return { unenrolled: true };
   }
 
   @Get(':courseId')
-  async detail(@Param('courseId') courseId: string, @Req() request: Request) {
+  async detail(
+    @Param('courseId') courseId: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response?: Response,
+  ): Promise<CourseDetailResponse> {
     if (!isUuid(courseId)) throw new NotFoundException('Không tìm thấy khóa học.');
+    const cacheKey = `cache:courses:detail:${courseId}`;
+    const cached = await this.redis?.getJson<CourseDetailResponse>(cacheKey);
+    if (cached) {
+      response?.setHeader('X-Cache', 'HIT');
+      return cached;
+    }
+
     const course = await this.database.client.course.findUnique({
       where: { id: courseId },
       include: {
@@ -410,7 +460,7 @@ export class CoursesController {
         (user.user.role === 'INSTRUCTOR' && user.user.id === course.ownerId);
       if (!allowed) throw new NotFoundException('Không tìm thấy khóa học.');
     }
-    return {
+    const payload = {
       ...toSummary(course),
       modules: course.modules.map(({ id, title, position, lessons }) => ({
         id,
@@ -419,6 +469,11 @@ export class CoursesController {
         lessons,
       })),
     };
+    if (course.status === 'PUBLISHED') {
+      await this.redis?.setJson(cacheKey, payload, 60);
+    }
+    response?.setHeader('X-Cache', 'MISS');
+    return payload;
   }
 
   @Post(':courseId/media/uploads')
@@ -559,6 +614,9 @@ export class CoursesController {
       });
       await tx.lesson.update({ where: { id: lessonId }, data: { activeVersionId: version.id } });
       return version;
+    }).then(async (version) => {
+      await this.invalidateCourseCache(courseId);
+      return version;
     });
   }
 
@@ -592,6 +650,9 @@ export class CoursesController {
         data: { courseId, title: parsed.data.title, position: (last._max.position ?? 0) + 1 },
         select: { id: true, title: true, position: true },
       });
+    }).then(async (created) => {
+      await this.invalidateCourseCache(courseId);
+      return created;
     });
   }
 
@@ -629,6 +690,9 @@ export class CoursesController {
       return toSummary(
         await tx.course.update({ where: { id: courseId }, data: { status: 'PUBLISHED' } }),
       );
+    }).then(async (summary) => {
+      await this.invalidateCourseCache(courseId);
+      return summary;
     });
   }
 
@@ -669,6 +733,7 @@ export class CoursesController {
       });
       return value;
     });
+    await this.invalidateCourseCache(courseId);
     return toSummary(updated);
   }
 
@@ -706,8 +771,30 @@ export class CoursesController {
         data: { moduleId, ...parsed.data, position: (last._max.position ?? 0) + 1 },
         select: { id: true, title: true, type: true, required: true, position: true },
       });
+    }).then(async (created) => {
+      await this.invalidateCourseCache(courseId);
+      return created;
     });
   }
+}
+
+interface CourseDetailResponse extends CourseSummary {
+  modules: Array<{
+    id: string;
+    title: string;
+    position: number;
+    lessons: Array<{
+      id: string;
+      title: string;
+      type: string;
+      required: boolean;
+      position: number;
+      activeVersion: {
+        id: string;
+        mediaAsset: { id: string; status: string } | null;
+      } | null;
+    }>;
+  }>;
 }
 
 function isUuid(value: string): boolean {

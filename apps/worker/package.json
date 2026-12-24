@@ -13,6 +13,7 @@
     "@aws-sdk/client-s3": "3.922.0",
     "@learnflow/db": "workspace:*",
     "bullmq": "5.63.0",
-    "dotenv": "17.2.3"
+    "dotenv": "17.2.3",
+    "unpdf": "^3.1.0"
   }
 }

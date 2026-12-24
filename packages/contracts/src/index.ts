@@ -1086,3 +1086,204 @@ export const saveNotebookSchema = z
   .strict();
 
 export type SaveNotebookInput = z.infer<typeof saveNotebookSchema>;
+
+// ========================
+// AI AGENT CHATBOT & FUNCTION CALLING SCHEMAS (U10)
+// ========================
+
+export const aiPortalSectionSchema = z.enum([
+  'dashboard',
+  'announcements',
+  'courses',
+  'registration',
+  'timetable',
+  'my-learning',
+  'transcript',
+  'curriculum',
+  'tuition',
+  'profile',
+]);
+
+export type AiPortalSection = z.infer<typeof aiPortalSectionSchema>;
+
+export const aiCourseTabSchema = z.enum([
+  'home',
+  'announcements',
+  'attendance',
+  'assignments',
+  'discussions',
+  'grades',
+  'people',
+  'files',
+  'syllabus',
+  'outcomes',
+  'quizzes',
+  'modules',
+  'collaborations',
+  'notebook',
+  'settings',
+  'gift-moodle',
+  'gift-qti',
+]);
+
+export type AiCourseTab = z.infer<typeof aiCourseTabSchema>;
+
+export type AiUiAction =
+  | { type: 'NAVIGATE_SECTION'; section: AiPortalSection; label: string }
+  | { type: 'OPEN_COURSE'; courseId: string; tab?: AiCourseTab; label: string }
+  | { type: 'OPEN_LESSON'; courseId: string; lessonId: string; label: string };
+
+export const aiChatHistoryItemSchema = z
+  .object({
+    role: z.enum(['user', 'assistant']),
+    content: z.string().trim().min(1).max(4000),
+  })
+  .strict();
+
+export const aiChatRequestSchema = z
+  .object({
+    message: z.string().trim().min(1).max(2000),
+    history: z.array(aiChatHistoryItemSchema).max(20).default([]),
+    conversationId: z.string().uuid().optional().nullable(),
+    currentCourseId: z.string().uuid().optional().nullable(),
+  })
+  .strict();
+
+export type AiChatRequest = z.infer<typeof aiChatRequestSchema>;
+
+export const aiConfirmActionSchema = z
+  .object({
+    confirmationId: z.string().uuid(),
+    decision: z.enum(['CONFIRM', 'CANCEL']).default('CONFIRM'),
+  })
+  .strict();
+
+export type AiConfirmActionInput = z.infer<typeof aiConfirmActionSchema>;
+
+export interface AiToolExecutionView {
+  toolName: string;
+  args: Record<string, unknown>;
+  status: 'SUCCESS' | 'NEEDS_CONFIRMATION' | 'ERROR';
+  summary: string;
+}
+
+export interface AiCitationView {
+  mediaAssetId: string;
+  title: string;
+  pageNumber?: number;
+  excerpt: string;
+}
+
+export interface AiPendingConfirmationView {
+  confirmationId?: string;
+  expiresAt?: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  title: string;
+  description: string;
+}
+
+export interface AiChatResponse {
+  conversationId?: string;
+  messageId?: string;
+  reply: string;
+  provider: 'GEMINI' | 'LOCAL_FALLBACK';
+  model: string;
+  toolCalls: AiToolExecutionView[];
+  citations?: AiCitationView[];
+  uiAction: AiUiAction | null;
+  pendingConfirmation: AiPendingConfirmationView | null;
+}
+
+export interface AiConversationSummaryView {
+  id: string;
+  title: string;
+  courseId: string | null;
+  messageCount: number;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface AiMessageView {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  provider: 'GEMINI' | 'LOCAL_FALLBACK' | null;
+  model: string | null;
+  toolCalls: AiToolExecutionView[];
+  citations: AiCitationView[];
+  uiAction: AiUiAction | null;
+  createdAt: string;
+}
+
+export interface AiConversationDetailView {
+  id: string;
+  title: string;
+  courseId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messages: AiMessageView[];
+  pendingConfirmation: AiPendingConfirmationView | null;
+}
+
+export type AiStreamEvent =
+  | { type: 'meta'; conversationId: string; provider: 'GEMINI' | 'LOCAL_FALLBACK'; model: string }
+  | { type: 'status'; message: string }
+  | { type: 'tool'; toolCall: AiToolExecutionView }
+  | { type: 'delta'; text: string }
+  | { type: 'done'; response: AiChatResponse }
+  | { type: 'error'; message: string };
+
+export interface AiStatusResponse {
+  provider: 'GEMINI' | 'LOCAL_FALLBACK';
+  model: string;
+  availableTools: string[];
+}
+
+export const aiGenerateGiftSchema = z
+  .object({
+    mediaAssetId: z.string().uuid().optional().nullable(),
+    topic: z.string().trim().max(240).optional().default(''),
+    questionCount: z.number().int().min(1).max(15).default(5),
+  })
+  .strict();
+
+export type AiGenerateGiftInput = z.infer<typeof aiGenerateGiftSchema>;
+
+export interface AiGenerateGiftResponse {
+  giftText: string;
+  questionCount: number;
+  sourceTitle: string;
+  provider: 'GEMINI' | 'LOCAL_FALLBACK';
+}
+
+export const aiSuggestGradeSchema = z
+  .object({
+    submissionId: z.string().uuid(),
+    rubric: z.string().trim().max(2000).optional().default(''),
+  })
+  .strict();
+
+export type AiSuggestGradeInput = z.infer<typeof aiSuggestGradeSchema>;
+
+export interface AiGradeCriterionView {
+  name: string;
+  score: number;
+  maxScore: number;
+  comment: string;
+}
+
+export interface AiSuggestGradeResponse {
+  suggestedScore: number;
+  maxScore: number;
+  feedback: string;
+  criteria: AiGradeCriterionView[];
+  provider: 'GEMINI' | 'LOCAL_FALLBACK';
+}
+
+export interface AiSummarizeDiscussionResponse {
+  summary: string;
+  keyQuestions: string[];
+  postCount: number;
+  provider: 'GEMINI' | 'LOCAL_FALLBACK';
+}

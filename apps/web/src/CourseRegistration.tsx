@@ -78,9 +78,29 @@ export function CourseRegistration({
     }
   }, [term]);
 
+  const isStudent = session.user.role === 'STUDENT';
+
   useEffect(() => {
+    if (!isStudent) return;
     void loadData();
-  }, [loadData]);
+  }, [isStudent, loadData]);
+
+  if (!isStudent) {
+    return (
+      <section className="portal-registration-page">
+        <div className="portal-dashboard-banner">
+          <div>
+            <p className="role-chip">PHÂN QUYỀN HỌC VỤ · ACCESS CONTROL</p>
+            <h1>Đăng ký Học phần (Tín chỉ)</h1>
+            <p>
+              Chức năng đăng ký môn học chỉ dành cho <strong>Sinh viên</strong>. Tài khoản Quản trị
+              viên và Giảng viên không được phép tự đăng ký học phần.
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   async function handleEnroll(course: CourseSummary) {
     setBusyId(course.id);

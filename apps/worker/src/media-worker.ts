@@ -3,27 +3,38 @@ import { createPrismaClient } from '@learnflow/db';
 import { ClamAvScanner } from './clamav-scanner.js';
 import { packageHlsAdaptiveStream } from './hls-transcoder.js';
 import { validateMedia } from './media-validation.js';
+import { indexPdfMediaAsset } from './pdf-rag-indexer.js';
 
 const limits = { VIDEO: 500 * 1024 * 1024, PDF: 50 * 1024 * 1024 } as const;
 
 export function createMediaProcessor(config: {
   databaseUrl: string;
   bucket: string;
-  endpoint: string;
+  endpoint?: string | undefined;
   region: string;
   forcePathStyle: boolean;
   accessKeyId: string;
   secretAccessKey: string;
-  clamAvHost: string;
+  clamAvEnabled?: boolean;
+  clamAvHost?: string | undefined;
   clamAvPort: number;
 }) {
   const database = createPrismaClient(config.databaseUrl);
   const storage = new S3Client({
-    endpoint: config.endpoint,
+    ...(config.endpoint ? { endpoint: config.endpoint } : {}),
     region: config.region,
     forcePathStyle: config.forcePathStyle,
     credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
   });
+  const scanner =
+    config.clamAvEnabled === false
+      ? {
+          async write(): Promise<void> {},
+          async finish(): Promise<'clean'> {
+            return 'clean';
+          },
+        }
+      : new ClamAvScanner(config.clamAvHost || 'localhost', config.clamAvPort);
 
   async function validate(assetId: string, eventId: string): Promise<void> {
     const asset = await database.mediaAsset.findFirst({ where: { id: assetId, status: 'PROCESSING' } });
@@ -49,7 +60,7 @@ export function createMediaProcessor(config: {
           sizeBytes: Number(asset.sizeBytes),
           maxBytes: limits[asset.kind],
         },
-        new ClamAvScanner(config.clamAvHost, config.clamAvPort),
+        scanner,
       );
 
       let hlsManifestKey: string | null = null;
@@ -76,6 +87,21 @@ export function createMediaProcessor(config: {
           hlsVariants: hlsVariants as never,
         },
       });
+
+      if (asset.kind === 'PDF') {
+        try {
+          const fileName = asset.objectKey.split('/').pop() || 'Course Material.pdf';
+          await indexPdfMediaAsset({
+            database,
+            courseId: asset.courseId,
+            mediaAssetId: asset.id,
+            title: fileName,
+            pdfBuffer: Buffer.concat(chunks),
+          });
+        } catch {
+          // Không làm fail trạng thái READY của PDF nếu bước index AI gặp lỗi tạm thời
+        }
+      }
     } catch (error) {
       await database.mediaAsset.updateMany({
         where: { id: asset.id, status: 'PROCESSING' },

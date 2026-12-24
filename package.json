@@ -19,6 +19,10 @@
     "db:generate": "pnpm --filter @learnflow/db db:generate",
     "db:migrate": "pnpm --filter @learnflow/db db:migrate",
     "db:seed": "pnpm --filter @learnflow/db db:seed && pnpm --filter @learnflow/api seed:pdfs",
+    "ai:reindex": "pnpm --filter @learnflow/api ai:reindex",
+    "ai:smoke": "pnpm --filter @learnflow/api ai:smoke",
+    "ai:eval": "pnpm --filter @learnflow/api ai:eval",
+    "load:quiz": "pnpm --filter @learnflow/api load:quiz",
     "storage:init": "pnpm --filter @learnflow/api storage:init",
     "format:check": "prettier --check ."
   },
