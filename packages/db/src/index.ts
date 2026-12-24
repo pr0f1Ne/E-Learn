@@ -6,7 +6,8 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
     databaseUrl.includes('rds.amazonaws.com') ||
     databaseUrl.includes('sslmode=require') ||
     databaseUrl.includes('neon.tech') ||
-    databaseUrl.includes('supabase.co');
+    databaseUrl.includes('supabase.co') ||
+    databaseUrl.includes('supabase.com');
 
   return new PrismaClient({
     adapter: new PrismaPg({

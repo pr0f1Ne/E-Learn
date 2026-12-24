@@ -130,4 +130,5 @@ Toàn bộ tài liệu dự án được chuẩn hóa gọn gàng tại thư m�
 5. [**05. Hướng dẫn Triển khai (Deployment) & Vận hành Hệ thống**](./docs/05_DEPLOYMENT_AND_OPERATIONS.md)
 6. [**06. Đặc tả Kiến trúc AI & Lộ trình Triển khai (LearnFlow AI v2)**](./docs/06_AI_ARCHITECTURE_AND_ROADMAP.md)
 7. [**07. Hướng dẫn Deploy lên AWS Hybrid Free Tier (\$0)**](./docs/07_AWS_FREE_TIER_DEPLOY.md)
-8. [**Đặc tả API OpenAPI 3 (`openapi.yaml`)**](./docs/openapi.yaml)
+8. [**08. Hướng dẫn Deploy Multi-Cloud Free (0đ, KHÔNG cần thẻ: Vercel + Render + Supabase + Redis Cloud)**](./docs/08_ZERO_CARD_CLOUD_DEPLOY.md)
+9. [**Đặc tả API OpenAPI 3 (`openapi.yaml`)**](./docs/openapi.yaml)

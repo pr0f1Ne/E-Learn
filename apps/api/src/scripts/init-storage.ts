@@ -57,6 +57,10 @@ async function main(): Promise<void> {
           `Lưu ý: Không thể tự đặt S3 CORS (${corsErr instanceof Error ? corsErr.message : 'unknown'}). Hãy cấu hình CORS thủ công trên AWS S3 Console.`,
         );
       }
+    } else if (endpoint.includes('supabase.co') || endpoint.includes('supabase.com')) {
+      console.info(
+        `Đã xác nhận Supabase Storage S3 bucket ${bucket} (private mặc định, hỗ trợ Presigned URL & CDN).`,
+      );
     } else {
       try {
         await client.send(new GetBucketPolicyCommand({ Bucket: bucket }));

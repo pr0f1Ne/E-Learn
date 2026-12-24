@@ -23,12 +23,13 @@ export class HealthService {
       databaseUrl.includes('rds.amazonaws.com') ||
       databaseUrl.includes('sslmode=require') ||
       databaseUrl.includes('neon.tech') ||
-      databaseUrl.includes('supabase.co');
+      databaseUrl.includes('supabase.co') ||
+      databaseUrl.includes('supabase.com');
     const client = new Client({
       connectionString: databaseUrl,
       ...(requiresSsl ? { ssl: { rejectUnauthorized: false } } : {}),
-      connectionTimeoutMillis: 3_000,
-      query_timeout: 3_000,
+      connectionTimeoutMillis: 4_000,
+      query_timeout: 4_000,
     });
     try {
       await client.connect();
@@ -69,7 +70,7 @@ export class HealthService {
       },
     });
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3_000);
+    const timeout = setTimeout(() => controller.abort(), 4_000);
     try {
       await client.send(new HeadBucketCommand({ Bucket: requireEnvironment('S3_BUCKET') }), {
         abortSignal: controller.signal,

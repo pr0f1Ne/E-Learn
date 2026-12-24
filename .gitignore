@@ -5,6 +5,7 @@ coverage/
 .env.*
 !.env.example
 !.env.aws.example
+!.env.cloud.example
 *.log
 .DS_Store
 .idea/

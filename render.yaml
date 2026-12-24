@@ -1,0 +1,45 @@
+# Render Blueprint cho LearnFlow API (Free Tier - Không cần thẻ thanh toán)
+# Truy cập https://dashboard.render.com -> New -> Blueprint -> chọn repo GitHub này
+
+services:
+  - type: web
+    name: learnflow-api
+    runtime: docker
+    dockerfilePath: ./infra/Dockerfile.api
+    dockerContext: .
+    region: singapore
+    plan: free
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      - key: S3_FORCE_PATH_STYLE
+        value: 'true'
+      - key: AI_TUTOR_ENABLED
+        value: 'true'
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: SESSION_COOKIE_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        value: learnflow-private
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
