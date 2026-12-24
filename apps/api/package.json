@@ -12,6 +12,7 @@
     "ai:smoke": "tsx --env-file=../../.env src/scripts/ai-smoke-test.ts",
     "ai:eval": "tsx --env-file=../../.env src/scripts/ai-eval.ts",
     "load:quiz": "tsx --env-file=../../.env src/scripts/quiz-load-test.ts",
+    "test:nfr": "tsx --env-file=../../.env src/scripts/nfr-suite.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

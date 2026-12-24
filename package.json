@@ -23,6 +23,7 @@
     "ai:smoke": "pnpm --filter @learnflow/api ai:smoke",
     "ai:eval": "pnpm --filter @learnflow/api ai:eval",
     "load:quiz": "pnpm --filter @learnflow/api load:quiz",
+    "test:nfr": "pnpm --filter @learnflow/api test:nfr",
     "storage:init": "pnpm --filter @learnflow/api storage:init",
     "format:check": "prettier --check ."
   },

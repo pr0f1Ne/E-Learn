@@ -163,17 +163,7 @@ export class AiRagService {
                 topSimilarity,
               };
             }
-
-            // Vector embeddings tồn tại nhưng không có đoạn nào đạt ngưỡng tương đồng -> Abstain
-            if (topicTokens.length > 0) {
-              return {
-                citations: [],
-                contextText: '',
-                source: 'OUT_OF_SCOPE',
-                inCourseScope: false,
-                topSimilarity,
-              };
-            }
+            // Nếu vector chưa đạt ngưỡng minSimilarity, tiếp tục rơi xuống bước LEXICAL để đối chiếu chính xác tiêu đề + nội dung trước khi kết luận OUT_OF_SCOPE
           }
         }
       } catch {

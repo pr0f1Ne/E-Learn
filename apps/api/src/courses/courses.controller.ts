@@ -73,7 +73,7 @@ export class CoursesController {
     const cached = await this.redis?.getJson<CourseSummary[]>(cacheKey);
     if (cached) {
       response?.setHeader('X-Cache', 'HIT');
-      response?.setHeader('Cache-Control', 'public, max-age=30');
+      response?.setHeader('Cache-Control', 'private, no-cache');
       return cached;
     }
 
@@ -100,7 +100,7 @@ export class CoursesController {
     const summaries = courses.map(toSummary);
     await this.redis?.setJson(cacheKey, summaries, 60);
     response?.setHeader('X-Cache', 'MISS');
-    response?.setHeader('Cache-Control', 'public, max-age=30');
+    response?.setHeader('Cache-Control', 'private, no-cache');
     return summaries;
   }
 
