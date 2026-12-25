@@ -22,25 +22,7 @@ import { GiftConverterTool } from './GiftConverterTool';
 import { RollCallAttendance } from './RollCallAttendance';
 import { CourseDetail } from './CourseDetail';
 import { QuizAttemptManager } from './QuizAttemptManager';
-
-type CourseNavTab =
-  | 'home'
-  | 'announcements'
-  | 'attendance'
-  | 'assignments'
-  | 'discussions'
-  | 'grades'
-  | 'people'
-  | 'files'
-  | 'syllabus'
-  | 'outcomes'
-  | 'quizzes'
-  | 'modules'
-  | 'collaborations'
-  | 'notebook'
-  | 'settings'
-  | 'gift-moodle'
-  | 'gift-qti';
+import type { CourseNavTab } from './router';
 
 function formatCanvasDate(iso: string): string {
   const d = new Date(iso);
@@ -66,6 +48,7 @@ export function LearningPlayer({
   initialTab = null,
   initialLessonId = null,
   deepLinkKey = 0,
+  onRouteChange,
 }: {
   courseId: string;
   session: AuthSessionResponse;
@@ -73,6 +56,7 @@ export function LearningPlayer({
   initialTab?: CourseNavTab | null;
   initialLessonId?: string | null;
   deepLinkKey?: number;
+  onRouteChange?: (next: { tab: CourseNavTab; lessonId: string | null }) => void;
 }) {
   const [workspace, setWorkspace] = useState<CourseWorkspaceResponse | null>(null);
   const [activeTab, setActiveTab] = useState<CourseNavTab>(initialTab ?? 'home');
@@ -192,6 +176,11 @@ export function LearningPlayer({
       setActiveTab(initialTab);
     }
   }, [workspace, initialTab, initialLessonId, deepLinkKey]);
+
+  // Đồng bộ URL trình duyệt mỗi khi người dùng chuyển tab hoặc mở/đóng bài học cụ thể
+  useEffect(() => {
+    onRouteChange?.({ tab: activeTab, lessonId: selectedLesson?.id ?? null });
+  }, [activeTab, selectedLesson?.id, onRouteChange]);
 
   // Nạp dữ liệu lười theo từng tab trong Left Panel
   useEffect(() => {

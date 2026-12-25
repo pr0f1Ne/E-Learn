@@ -1,8 +1,7 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type {
-  AiCourseTab,
   AiUiAction,
   ApiError,
   AuthSessionResponse,
@@ -24,33 +23,111 @@ import { StudentTranscript } from './StudentTranscript';
 import { TuitionPortal } from './TuitionPortal';
 import { CurriculumTree } from './CurriculumTree';
 import { AiAssistantWidget } from './AiAssistantWidget';
+import {
+  buildDocumentTitle,
+  buildPath,
+  parsePathname,
+  syncBrowserUrl,
+  type AuthMode,
+  type CourseNavTab,
+  type PortalSection,
+} from './router';
 
-type AuthMode = 'login' | 'register';
-type PortalSection =
-  | 'dashboard'
-  | 'announcements'
-  | 'courses'
-  | 'registration'
-  | 'timetable'
-  | 'my-learning'
-  | 'transcript'
-  | 'curriculum'
-  | 'tuition'
-  | 'profile';
+const STUDENT_ONLY_SECTIONS = new Set<PortalSection>([
+  'registration',
+  'my-learning',
+  'transcript',
+  'curriculum',
+]);
 
 function App() {
+  const initialRoute = parsePathname(
+    typeof window !== 'undefined' ? window.location.pathname : '/',
+  );
   const [apiState, setApiState] = useState<'loading' | 'online' | 'offline'>('loading');
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [authMode, setAuthMode] = useState<AuthMode>(initialRoute.authMode);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [activeSection, setActiveSection] = useState<PortalSection>('dashboard');
+  const [activeSection, setActiveSection] = useState<PortalSection>(initialRoute.section);
   const [selectedSemester, setSelectedSemester] = useState('2026_1');
-  const [learningCourseId, setLearningCourseId] = useState<string | null>(null);
+  const [learningCourseId, setLearningCourseId] = useState<string | null>(initialRoute.courseId);
   const [courseDeepLink, setCourseDeepLink] = useState<{
-    tab?: AiCourseTab | null;
+    tab?: CourseNavTab | null;
     lessonId?: string | null;
     key: number;
-  }>({ key: 0 });
+  }>({
+    tab: initialRoute.tab,
+    lessonId: initialRoute.lessonId,
+    key: 0,
+  });
+  const [courseUrlState, setCourseUrlState] = useState<{
+    tab: CourseNavTab | null;
+    lessonId: string | null;
+  }>({
+    tab: initialRoute.tab,
+    lessonId: initialRoute.lessonId,
+  });
+
+  const openCourse = useCallback((courseId: string, tab: CourseNavTab = 'home') => {
+    setLearningCourseId(courseId);
+    setCourseUrlState({ tab, lessonId: null });
+    setCourseDeepLink((prev) => ({ tab, lessonId: null, key: prev.key + 1 }));
+  }, []);
+
+  const handleCourseRouteChange = useCallback(
+    (next: { tab: CourseNavTab; lessonId: string | null }) => {
+      setCourseUrlState((prev) =>
+        prev.tab === next.tab && prev.lessonId === next.lessonId ? prev : next,
+      );
+    },
+    [],
+  );
+
+  // Đồng bộ URL trình duyệt (HTML5 History API) & tiêu đề tab cho mọi màn hình / tab lớp / bài học
+  useEffect(() => {
+    if (checkingSession) return;
+    if (session && session.user.role !== 'STUDENT' && STUDENT_ONLY_SECTIONS.has(activeSection)) {
+      setActiveSection('dashboard');
+      return;
+    }
+    const routeParams = {
+      authenticated: Boolean(session),
+      authMode,
+      section: activeSection,
+      courseId: session ? learningCourseId : null,
+      tab: learningCourseId ? courseUrlState.tab : null,
+      lessonId: learningCourseId ? courseUrlState.lessonId : null,
+    };
+    const nextPath = buildPath(routeParams);
+    syncBrowserUrl(nextPath, 'push');
+    document.title = buildDocumentTitle(routeParams);
+  }, [
+    checkingSession,
+    session,
+    authMode,
+    activeSection,
+    learningCourseId,
+    courseUrlState.tab,
+    courseUrlState.lessonId,
+  ]);
+
+  // Hỗ trợ nút Back / Forward của trình duyệt
+  useEffect(() => {
+    function onPopState() {
+      const parsed = parsePathname(window.location.pathname);
+      setAuthMode(parsed.authMode);
+      setActiveSection(parsed.section);
+      setLearningCourseId(parsed.courseId);
+      setCourseUrlState({ tab: parsed.tab, lessonId: parsed.lessonId });
+      setCourseDeepLink((prev) => ({
+        tab: parsed.tab,
+        lessonId: parsed.lessonId,
+        key: prev.key + 1,
+      }));
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   function handleAiUiAction(action: AiUiAction) {
     if (action.type === 'NAVIGATE_SECTION') {
@@ -66,14 +143,17 @@ function App() {
       setLearningCourseId(null);
       setActiveSection(action.section);
     } else if (action.type === 'OPEN_COURSE') {
+      const targetTab = (action.tab ?? 'home') as CourseNavTab;
       setLearningCourseId(action.courseId);
+      setCourseUrlState({ tab: targetTab, lessonId: null });
       setCourseDeepLink((prev) => ({
-        tab: action.tab ?? 'home',
+        tab: targetTab,
         lessonId: null,
         key: prev.key + 1,
       }));
     } else if (action.type === 'OPEN_LESSON') {
       setLearningCourseId(action.courseId);
+      setCourseUrlState({ tab: null, lessonId: action.lessonId });
       setCourseDeepLink((prev) => ({
         tab: null,
         lessonId: action.lessonId,
@@ -441,24 +521,30 @@ function App() {
                 initialTab={courseDeepLink.tab ?? null}
                 initialLessonId={courseDeepLink.lessonId ?? null}
                 deepLinkKey={courseDeepLink.key}
+                onRouteChange={handleCourseRouteChange}
                 onBack={() => {
                   setLearningCourseId(null);
+                  setCourseUrlState({ tab: null, lessonId: null });
                   setCourseDeepLink((prev) => ({ tab: null, lessonId: null, key: prev.key + 1 }));
                 }}
               />
             ) : activeSection === 'my-learning' && session.user.role === 'STUDENT' ? (
               <MyLearning
-                onOpen={setLearningCourseId}
+                onOpen={openCourse}
                 onBack={() => setActiveSection('dashboard')}
               />
             ) : activeSection === 'courses' ? (
-              <Courses session={session} onBack={() => setActiveSection('dashboard')} />
+              <Courses
+                session={session}
+                onBack={() => setActiveSection('dashboard')}
+                onOpenCourse={openCourse}
+              />
             ) : activeSection === 'registration' && session.user.role === 'STUDENT' ? (
-              <CourseRegistration session={session} onOpenCourse={setLearningCourseId} />
+              <CourseRegistration session={session} onOpenCourse={openCourse} />
             ) : activeSection === 'timetable' ? (
               <Timetable
                 session={session}
-                onOpenCourse={setLearningCourseId}
+                onOpenCourse={openCourse}
                 {...(session.user.role === 'STUDENT'
                   ? { onGoRegister: () => setActiveSection('registration') }
                   : {})}
@@ -466,11 +552,11 @@ function App() {
             ) : activeSection === 'announcements' ? (
               <AcademicAnnouncements session={session} />
             ) : activeSection === 'transcript' && session.user.role === 'STUDENT' ? (
-              <StudentTranscript onOpenCourse={setLearningCourseId} />
+              <StudentTranscript onOpenCourse={openCourse} />
             ) : activeSection === 'curriculum' && session.user.role === 'STUDENT' ? (
               <CurriculumTree
                 onGoRegister={() => setActiveSection('registration')}
-                onOpenCourse={setLearningCourseId}
+                onOpenCourse={openCourse}
               />
             ) : activeSection === 'tuition' ? (
               <TuitionPortal
@@ -486,7 +572,7 @@ function App() {
                 user={session.user}
                 session={session}
                 onNavigate={setActiveSection}
-                onOpenCourse={setLearningCourseId}
+                onOpenCourse={openCourse}
               />
             )}
           </section>

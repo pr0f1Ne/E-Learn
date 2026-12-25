@@ -34,9 +34,11 @@ function buildAutoCourseSlug(courseCode: string, title: string): string {
 export function Courses({
   session,
   onBack,
+  onOpenCourse,
 }: {
   session: AuthSessionResponse | null;
   onBack: () => void;
+  onOpenCourse?: (courseId: string) => void;
 }) {
   const isStaff = session?.user.role === 'INSTRUCTOR' || session?.user.role === 'ADMIN';
   const [courses, setCourses] = useState<CourseSummary[]>([]);
@@ -429,7 +431,13 @@ export function Courses({
                       <button
                         className="switch-button"
                         type="button"
-                        onClick={() => setSelected(course.id)}
+                        onClick={() => {
+                          if (onOpenCourse && session && (isStaff || enrolledIds.has(course.id))) {
+                            onOpenCourse(course.id);
+                          } else {
+                            setSelected(course.id);
+                          }
+                        }}
                       >
                         Xem chi tiết
                       </button>
@@ -462,7 +470,13 @@ export function Courses({
                 <button
                   className="switch-button"
                   type="button"
-                  onClick={() => setSelected(course.id)}
+                  onClick={() => {
+                    if (onOpenCourse && session && (isStaff || enrolledIds.has(course.id))) {
+                      onOpenCourse(course.id);
+                    } else {
+                      setSelected(course.id);
+                    }
+                  }}
                 >
                   Xem chi tiết
                 </button>

@@ -29,6 +29,28 @@ async function bootstrap(): Promise<void> {
 
   const adapterHost = app.get(HttpAdapterHost);
   app.useGlobalFilters(new ApiExceptionFilter(adapterHost));
+
+  // Trang thông tin gốc cho API server (thay vì 404 Cannot GET / khi truy cập trực tiếp domain Render)
+  const httpApp = app.getHttpAdapter().getInstance() as {
+    get: (path: string, handler: (req: Request, res: Response) => void) => void;
+  };
+  httpApp.get('/', (_req: Request, res: Response) => {
+    res.json({
+      service: 'LearnFlow University Portal & LMS API',
+      status: 'ok',
+      webPortal: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
+      endpoints: {
+        healthLive: '/api/v1/health/live',
+        healthReady: '/api/v1/health/ready',
+        auth: '/api/v1/auth/login | /api/v1/auth/register | /api/v1/auth/me',
+        courses: '/api/v1/courses | /api/v1/courses/:courseId',
+        curriculum: '/api/v1/curriculum/CN8',
+        quizzes: '/api/v1/lessons/:lessonId/quiz',
+        aiTutor: '/api/v1/ai/status | /api/v1/ai/chat/stream | /api/v1/ai/metrics',
+      },
+    });
+  });
+
   app.enableShutdownHooks();
   const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3000);
   await app.listen(port, '0.0.0.0');
