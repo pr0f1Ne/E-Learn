@@ -282,6 +282,43 @@ const STAFF_TOOLS: GeminiFunctionDeclaration[] = [
     },
   },
   {
+    name: 'create_course_quiz',
+    description:
+      'Dùng AI tạo mới một bài kiểm tra trắc nghiệm (Quiz) hoàn chỉnh gồm câu hỏi & đáp án đúng dựa trên tài liệu/giáo trình của lớp học phần và lưu trực tiếp vào lớp để sinh viên vào làm bài. Chỉ dành cho Giảng viên phụ trách lớp hoặc Admin; yêu cầu xác nhận trước khi lưu.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        courseQuery: {
+          type: 'STRING',
+          description:
+            'Tên hoặc mã lớp học phần cần tạo Quiz (VD: "INT3306", "Web", "CSDL"; có thể để trống nếu đang mở sẵn lớp học phần).',
+        },
+        topic: {
+          type: 'STRING',
+          description:
+            'Chủ đề trọng tâm muốn ra đề (VD: "Bảo mật CSRF và Session Cookie"; để trống để AI tự tổng hợp từ tài liệu môn học).',
+        },
+        questionCount: {
+          type: 'NUMBER',
+          description: 'Số lượng câu hỏi trắc nghiệm cần sinh (1 đến 15, mặc định 5).',
+        },
+        difficulty: {
+          type: 'STRING',
+          description: 'Mức độ khó của đề thi (EASY: Cơ bản, MEDIUM: Trung bình, HARD: Nâng cao).',
+          enum: ['EASY', 'MEDIUM', 'HARD'],
+        },
+        durationMinutes: {
+          type: 'NUMBER',
+          description: 'Thời lượng làm bài tính bằng phút (mặc định 15).',
+        },
+        title: {
+          type: 'STRING',
+          description: 'Tên bài Quiz tùy chọn (nếu không nhập AI sẽ tự đặt tiêu đề phù hợp).',
+        },
+      },
+    },
+  },
+  {
     name: 'reset_student_quiz_attempts',
     description:
       'Reset lượt làm bài Quiz của một sinh viên (theo email hoặc MSSV) hoặc cả lớp trong một lớp học phần. Thao tác này yêu cầu xác nhận trước khi xóa lượt cũ.',

@@ -143,6 +143,18 @@ export class AiLangGraphOrchestrator {
   constructor(@Inject(AiToolsExecutor) private readonly executor: AiToolsExecutor) {}
 
   shouldHandle(message: string, role: AuthUser['role']): boolean {
+    const norm = normalizeText(message);
+    if (
+      role !== 'STUDENT' &&
+      (norm.includes('tao') ||
+        norm.includes('sinh') ||
+        norm.includes('soan') ||
+        norm.includes('ra de')) &&
+      (norm.includes('quiz') || norm.includes('trac nghiem') || norm.includes('bai kiem tra'))
+    ) {
+      // Nhường cho luồng Function Calling / create_course_quiz xử lý kèm HITL confirmation
+      return false;
+    }
     const agents = classifySpecialistAgents(message, role);
     return (
       agents.includes('RAG_TUTOR') ||

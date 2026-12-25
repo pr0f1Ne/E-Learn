@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '@learnflow/contracts';
 import {
   AiAgentService,
+  inferLocalToolCall,
   isClearlyOutsideAcademicScope,
   isPromptInjectionAttempt,
 } from './ai-agent.service.js';
@@ -389,5 +390,111 @@ describe('LearnFlow AI v2 — RAG Tutor, LangGraph Multi-Agent & Instructor Copi
     expect(snap.totalOutputTokens).toBe(400);
     expect(snap.totalEstimatedCostUsd).toBe(0.0016);
     expect(snap.p95LatencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('AI Chatbot tool create_course_quiz: nhận diện intent, yêu cầu HITL xác nhận, sinh và lưu Quiz cho Giảng viên & chặn Student', async () => {
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      const inferredHard = inferLocalToolCall(
+        'Tạo bài quiz 5 câu mức nâng cao về bảo mật CSRF cho môn INT3306',
+        'INSTRUCTOR',
+      );
+      expect(inferredHard?.toolName).toBe('create_course_quiz');
+      expect(inferredHard?.args.courseQuery).toBe('INT3306');
+      expect(inferredHard?.args.questionCount).toBe(5);
+      expect(inferredHard?.args.difficulty).toBe('HARD');
+
+      const inferredMedium = inferLocalToolCall(
+        'Sinh đề trắc nghiệm 3 câu cho môn CSDL',
+        'INSTRUCTOR',
+      );
+      expect(inferredMedium?.toolName).toBe('create_course_quiz');
+      expect(inferredMedium?.args.difficulty).toBe('MEDIUM');
+
+      const mockConfigureQuiz = vi.fn().mockResolvedValue({ quizId: 'quiz-99' });
+      const mockCreateLesson = vi.fn().mockResolvedValue({
+        id: 'lesson-quiz-99',
+        title: 'Quiz AI: CSRF (INT3306_1)',
+      });
+      const mockDb = {
+        client: {
+          course: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: 'course-web',
+                courseCode: 'INT3306_1',
+                slug: 'web',
+                title: 'Phát triển ứng dụng Web',
+                description: 'REST API và bảo mật CSRF',
+                ownerId: instructorUser.id,
+                modules: [{ id: 'mod-1', title: 'Chương 1', lessons: [] }],
+              },
+            ]),
+            findUnique: vi.fn().mockResolvedValue({
+              id: 'course-web',
+              courseCode: 'INT3306_1',
+              title: 'Phát triển ứng dụng Web',
+              description: 'REST API và bảo mật CSRF',
+              ownerId: instructorUser.id,
+              modules: [{ id: 'mod-1', title: 'Chương 1', lessons: [] }],
+            }),
+          },
+          aiDocumentChunk: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+          lesson: {
+            aggregate: vi.fn().mockResolvedValue({ _max: { position: 2 } }),
+            create: mockCreateLesson,
+          },
+        },
+      };
+
+      const copilot = new AiInstructorCopilotService(mockDb as never);
+      const executor = new AiToolsExecutor(
+        mockDb as never,
+        {} as never,
+        { configureQuiz: mockConfigureQuiz } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        undefined,
+        copilot,
+      );
+
+      // Chặn Student gọi create_course_quiz
+      await expect(
+        executor.execute('create_course_quiz', { courseQuery: 'INT3306' }, studentUser),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Giảng viên chưa xác nhận -> trả về HITL pendingConfirmation
+      const pending = await executor.execute(
+        'create_course_quiz',
+        { courseQuery: 'INT3306', topic: 'CSRF', questionCount: 3, difficulty: 'MEDIUM' },
+        instructorUser,
+        { confirmed: false },
+      );
+      expect(pending.ok).toBe(true);
+      expect(pending.pendingConfirmation?.toolName).toBe('create_course_quiz');
+      expect(mockConfigureQuiz).not.toHaveBeenCalled();
+
+      // Sau khi Giảng viên xác nhận -> tạo lesson QUIZ + lưu 3 câu hỏi + trả UI action mở tab quizzes
+      const executed = await executor.execute(
+        'create_course_quiz',
+        { courseQuery: 'INT3306', topic: 'CSRF', questionCount: 3, difficulty: 'MEDIUM' },
+        instructorUser,
+        { confirmed: true },
+      );
+      expect(executed.ok).toBe(true);
+      expect(mockCreateLesson).toHaveBeenCalledTimes(1);
+      expect(mockConfigureQuiz).toHaveBeenCalledTimes(1);
+      expect(executed.uiAction).toMatchObject({
+        type: 'OPEN_COURSE',
+        courseId: 'course-web',
+        tab: 'quizzes',
+      });
+    } finally {
+      if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    }
   });
 });

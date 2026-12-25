@@ -265,8 +265,12 @@ export class AiAgentService {
         summary: exec.summary,
       },
     ];
+    const detailMessage =
+      typeof exec.data.detailMessage === 'string' && exec.data.detailMessage.trim()
+        ? exec.data.detailMessage.trim()
+        : null;
     const reply = exec.ok
-      ? `Đã xác nhận và thực thi thành công: ${exec.summary}.`
+      ? detailMessage ?? `Đã xác nhận và thực thi thành công: ${exec.summary}.`
       : `Không thể thực thi thao tác: ${exec.summary}`;
 
     const saved = await this.persistAssistantMessage(action.conversationId, {
@@ -672,7 +676,7 @@ export class AiAgentService {
       `Người dùng hiện tại: ${user.email}, vai trò: ${roleLabel}.`,
       `Bạn được cấp ${tools.length} công cụ (function declarations) hợp lệ theo đúng quyền hạn của người dùng.`,
       'Quy tắc bắt buộc:',
-      '1. Khi người dùng muốn mở trang, vào lớp học phần, vào làm Quiz/Assignment/PDF, xem TKB, xem bảng điểm, kiểm tra tiên quyết, thêm SV, điểm danh, đăng thông báo hoặc reset lượt thi -> BẮT BUỘC gọi công cụ tương ứng thay vì chỉ hướng dẫn bấm tay.',
+      '1. Khi người dùng muốn mở trang, vào lớp học phần, vào làm Quiz/Assignment/PDF, xem TKB, xem bảng điểm, kiểm tra tiên quyết, thêm SV, điểm danh, đăng thông báo, dùng AI tạo bài Quiz trắc nghiệm mới cho môn học (create_course_quiz) hoặc reset lượt thi -> BẮT BUỘC gọi công cụ tương ứng thay vì chỉ hướng dẫn bấm tay.',
       '2. Không bao giờ tự bịa mã UUID, điểm số, sĩ số hay tên bài học; luôn lấy dữ liệu thật từ kết quả trả về của công cụ.',
       '3. Nếu công cụ trả về needsConfirmation: true, hãy thông báo ngắn gọn để người dùng bấm nút Xác nhận ngay bên dưới.',
       '4. GIỚI HẠN PHẠM VI NGHIÊM NGẶT (Course Scope Guardrail): Chỉ trả lời câu hỏi bám sát giáo trình/học liệu của các lớp học phần người dùng được cấp quyền truy cập và các nghiệp vụ đào tạo trên LearnFlow. Với mọi câu hỏi kiến thức môn học, BẮT BUỘC gọi công cụ search_course_materials trước để trích xuất nguồn có căn cứ; nếu người dùng hỏi nội dung ngoài phạm vi học phần/học vụ (thời tiết, giải trí, tài chính, nấu ăn, chính trị, đời tư, kiến thức ngoài chương trình...) hoặc công cụ trả về inCourseScope: false, BẮT BUỘC từ chối lịch sự và không tự trả lời bằng kiến thức bên ngoài.',
@@ -1022,6 +1026,38 @@ export function inferLocalToolCall(
 
   // 1. Staff actions (ADMIN / INSTRUCTOR)
   if (role === 'ADMIN' || role === 'INSTRUCTOR') {
+    if (
+      (norm.includes('tao') ||
+        norm.includes('sinh') ||
+        norm.includes('soan') ||
+        norm.includes('ra de')) &&
+      (norm.includes('quiz') || norm.includes('trac nghiem') || norm.includes('bai kiem tra'))
+    ) {
+      const countMatch = norm.match(/\b(\d{1,2})\s*cau\b/);
+      const durationMatch = norm.match(/\b(\d{1,3})\s*phut\b/);
+      const difficulty =
+        norm.includes('co ban') || /\b(muc|do kho)\s+de\b/.test(norm)
+          ? 'EASY'
+          : norm.includes('nang cao') || /\b(muc|do kho)\s+kho\b/.test(norm)
+            ? 'HARD'
+            : 'MEDIUM';
+      const topicMatch = message.match(
+        /(?:về|ve|chủ đề|chu de)\s+([^,.!?]+?)(?=\s+(?:cho\s+(?:môn|mon|lớp|lop)|môn|mon|lớp|lop|\b[A-Z]{3}\d{4}\b|$))/i,
+      );
+      return {
+        toolName: 'create_course_quiz',
+        args: {
+          courseQuery: extractCourseQuery(),
+          topic: topicMatch?.[1]?.trim() ?? '',
+          questionCount: countMatch?.[1] ? Math.max(1, Math.min(15, Number(countMatch[1]))) : 5,
+          difficulty,
+          durationMinutes: durationMatch?.[1]
+            ? Math.max(5, Math.min(180, Number(durationMatch[1])))
+            : 15,
+        },
+      };
+    }
+
     if (
       norm.includes('reset') &&
       (norm.includes('quiz') || norm.includes('luot') || norm.includes('thi'))

@@ -32,7 +32,7 @@ function buildWelcomeMessage(role: AuthSessionResponse['user']['role']): ChatIte
     content:
       role === 'STUDENT'
         ? 'Xin chào! Tôi là Trợ lý Điều phối LearnFlow. Bạn có thể yêu cầu tôi mở trang làm Quiz, mở tài liệu PDF môn học, xem Thời khóa biểu, Bảng điểm CPA hoặc kiểm tra môn tiên quyết CN8.'
-        : 'Xin chào! Tôi là Trợ lý Điều phối LearnFlow. Bạn có thể yêu cầu tôi mở điểm danh, xem danh sách lớp, thêm sinh viên bằng Gmail, đăng thông báo lớp hoặc reset lượt thi Quiz.',
+        : 'Xin chào! Tôi là Trợ lý Điều phối LearnFlow. Bạn có thể yêu cầu tôi dùng AI tạo bài Quiz trắc nghiệm mới cho môn học, mở điểm danh, xem danh sách lớp, thêm sinh viên bằng Gmail, đăng thông báo hoặc reset lượt thi Quiz.',
   };
 }
 
@@ -111,10 +111,10 @@ export function AiAssistantWidget({
           'Vào làm quiz môn Web',
         ]
       : [
+          'Tạo bài Quiz 5 câu trắc nghiệm cho lớp INT3306',
           'Mở điểm danh lớp INT3306',
           'Xem danh sách sinh viên lớp INT3306',
           'Reset lượt thi quiz môn Web cho 23020001',
-          'Tóm tắt nội dung giáo trình môn Web',
         ];
 
   function startNewConversation() {

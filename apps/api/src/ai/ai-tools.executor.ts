@@ -15,6 +15,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { GradebookService } from '../gradebook/gradebook.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
 import { TuitionService } from '../tuition/tuition.service.js';
+import { AiInstructorCopilotService } from './ai-instructor-copilot.service.js';
 import { AiRagService } from './ai-rag.service.js';
 import { getToolsForRole } from './ai-tools.declarations.js';
 
@@ -70,6 +71,7 @@ export class AiToolsExecutor {
     @Inject(CurriculumService) private readonly curriculum: CurriculumService,
     @Inject(TuitionService) private readonly tuition: TuitionService,
     @Optional() @Inject(AiRagService) private readonly rag?: AiRagService,
+    @Optional() @Inject(AiInstructorCopilotService) private readonly copilot?: AiInstructorCopilotService,
   ) {}
 
   async execute(
@@ -117,6 +119,13 @@ export class AiToolsExecutor {
           return await this.handleCreateAttendanceSession(rawArgs, user, options.currentCourseId);
         case 'post_course_announcement':
           return await this.handlePostCourseAnnouncement(rawArgs, user, options.currentCourseId);
+        case 'create_course_quiz':
+          return await this.handleCreateCourseQuiz(
+            rawArgs,
+            user,
+            Boolean(options.confirmed),
+            options.currentCourseId,
+          );
         case 'reset_student_quiz_attempts':
           return await this.handleResetQuizAttempts(
             rawArgs,
@@ -930,6 +939,160 @@ export class AiToolsExecutor {
         courseId: course.id,
         tab: 'quizzes',
         label: `${course.courseCode} › Quizzes`,
+      },
+    };
+  }
+
+  private async handleCreateCourseQuiz(
+    args: Record<string, unknown>,
+    user: AuthUser,
+    confirmed: boolean,
+    currentCourseId?: string | null,
+  ): Promise<ToolExecutionResult> {
+    if (user.role === 'STUDENT') {
+      throw new ForbiddenException('Chỉ Giảng viên phụ trách lớp hoặc Admin mới được tạo bài Quiz.');
+    }
+
+    const courseQuery = typeof args.courseQuery === 'string' ? args.courseQuery.trim() : '';
+    const topic = typeof args.topic === 'string' ? args.topic.trim().slice(0, 280) : '';
+    const customTitle = typeof args.title === 'string' ? args.title.trim().slice(0, 200) : '';
+    const rawCount = Number(args.questionCount);
+    const questionCount = Number.isFinite(rawCount)
+      ? Math.max(1, Math.min(15, Math.round(rawCount)))
+      : 5;
+    const rawDuration = Number(args.durationMinutes);
+    const durationMinutes = Number.isFinite(rawDuration)
+      ? Math.max(5, Math.min(180, Math.round(rawDuration)))
+      : 15;
+    const rawDiff = typeof args.difficulty === 'string' ? args.difficulty.toUpperCase() : 'MEDIUM';
+    const difficulty: 'EASY' | 'MEDIUM' | 'HARD' =
+      rawDiff === 'EASY' || rawDiff === 'HARD' ? rawDiff : 'MEDIUM';
+
+    const course = await this.findAccessibleCourse(courseQuery, user, currentCourseId);
+    if (!course) {
+      return {
+        ok: false,
+        summary: courseQuery
+          ? `Không tìm thấy lớp học phần khớp "${courseQuery}" trong phạm vi bạn phụ trách.`
+          : 'Bạn hãy nêu rõ mã hoặc tên lớp học phần muốn tạo Quiz (VD: INT3306, CSDL) hoặc mở lớp đó trước.',
+        data: {},
+      };
+    }
+
+    const difficultyLabel =
+      difficulty === 'EASY' ? 'Cơ bản' : difficulty === 'HARD' ? 'Nâng cao' : 'Trung bình';
+
+    if (!confirmed) {
+      return {
+        ok: true,
+        summary: `Chờ xác nhận dùng AI tạo Quiz (${questionCount} câu, ${difficultyLabel}) cho lớp ${course.courseCode}`,
+        data: { needsConfirmation: true, courseCode: course.courseCode },
+        pendingConfirmation: {
+          toolName: 'create_course_quiz',
+          args: {
+            courseQuery: course.courseCode,
+            topic,
+            questionCount,
+            difficulty,
+            durationMinutes,
+            title: customTitle,
+          },
+          title: `Xác nhận AI tạo Quiz cho lớp ${course.courseCode}`,
+          description: `AI sẽ đọc tài liệu lớp ${course.courseCode} (${course.title}), sinh ${questionCount} câu hỏi trắc nghiệm (mức ${difficultyLabel}, ${durationMinutes} phút)${topic ? ` về chủ đề "${topic}"` : ''} và lưu trực tiếp vào tab Quizzes để sinh viên làm bài ngay.`,
+        },
+      };
+    }
+
+    if (!this.copilot) {
+      return {
+        ok: false,
+        summary: 'Dịch vụ sinh đề AI chưa sẵn sàng.',
+        data: {},
+      };
+    }
+
+    const generated = await this.copilot.generateQuizQuestions(course.id, user, {
+      topic,
+      questionCount,
+      difficulty,
+    });
+
+    // Đảm bảo có ít nhất 1 chương trong lớp để gắn bài Quiz
+    let targetModuleId = course.modules[0]?.id ?? '';
+    if (!targetModuleId) {
+      const createdMod = await this.database.client.courseModule.create({
+        data: {
+          courseId: course.id,
+          title: 'Nội dung đánh giá & Bài tập',
+          position: 1,
+        },
+        select: { id: true },
+      });
+      targetModuleId = createdMod.id;
+    }
+
+    const lastPos = await this.database.client.lesson.aggregate({
+      where: { moduleId: targetModuleId },
+      _max: { position: true },
+    });
+    const lessonTitle = customTitle || generated.suggestedTitle;
+    const lesson = await this.database.client.lesson.create({
+      data: {
+        moduleId: targetModuleId,
+        title: lessonTitle,
+        type: 'QUIZ',
+        required: false,
+        position: (lastPos._max.position ?? 0) + 1,
+      },
+      select: { id: true, title: true },
+    });
+
+    await this.quizzes.configureQuiz(lesson.id, user, {
+      durationMinutes,
+      maxAttempts: 3,
+      passScore: 70,
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      requireFullscreen: true,
+      maxViolations: 3,
+      questions: generated.questions.map((q, qIdx) => ({
+        prompt: q.prompt,
+        position: qIdx + 1,
+        points: q.points,
+        options: q.options.map((o, oIdx) => ({
+          content: o.content,
+          isCorrect: o.isCorrect,
+          position: oIdx + 1,
+        })),
+      })),
+    });
+
+    const previewLines = generated.questions
+      .slice(0, 5)
+      .map((q, idx) => `${idx + 1}. ${q.prompt}`)
+      .join('\n');
+    const detailMessage = [
+      `✅ ${generated.provider === 'GEMINI' ? 'Gemini AI' : 'AI cục bộ'} đã tạo và lưu bài Quiz "${lesson.title}" (${generated.questions.length} câu, ${durationMinutes} phút, mức ${difficultyLabel}) cho lớp ${course.courseCode} từ nguồn "${generated.sourceTitle}".`,
+      'Sinh viên trong lớp đã có thể vào làm bài ngay. Bạn có thể bấm nút bên dưới để mở tab Quizzes và chỉnh sửa chi tiết nếu cần:',
+      previewLines,
+    ].join('\n\n');
+
+    return {
+      ok: true,
+      summary: `Đã tạo Quiz "${lesson.title}" (${generated.questions.length} câu) cho lớp ${course.courseCode}`,
+      data: {
+        lessonId: lesson.id,
+        title: lesson.title,
+        questionCount: generated.questions.length,
+        sourceTitle: generated.sourceTitle,
+        provider: generated.provider,
+        detailMessage,
+      },
+      uiAction: {
+        type: 'OPEN_COURSE',
+        courseId: course.id,
+        tab: 'quizzes',
+        label: `Mở ${course.courseCode} › Quizzes`,
       },
     };
   }
