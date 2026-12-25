@@ -1,10 +1,11 @@
-import 'dotenv/config';
 import crypto from 'node:crypto';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createPrismaClient } from '@learnflow/db';
 import { extractText } from 'unpdf';
+import { loadRootEnvironment } from '../config/environment.js';
 
 async function main() {
+  loadRootEnvironment();
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL is required');
 
@@ -25,7 +26,11 @@ async function main() {
   const assets = await prisma.mediaAsset.findMany({
     where: { kind: 'PDF', status: 'READY' },
     include: {
-      versions: { include: { lesson: { select: { title: true } } }, take: 1 },
+      versions: {
+        orderBy: { version: 'desc' },
+        include: { lesson: { select: { title: true } } },
+        take: 1,
+      },
     },
   });
 
@@ -45,14 +50,22 @@ async function main() {
 
       await prisma.aiDocumentChunk.deleteMany({ where: { mediaAssetId: asset.id } });
 
-      for (let i = 0; i < pages.length; i++) {
+      const maxPages = Math.min(pages.length, 15);
+      let assetChunks = 0;
+      const maxChunksPerAsset = 28;
+
+      for (let i = 0; i < maxPages && assetChunks < maxChunksPerAsset; i++) {
         const cleaned = String(pages[i] ?? '')
           .replace(/\s+/g, ' ')
           .trim();
         if (!cleaned) continue;
 
         let chunkIdx = 0;
-        for (let start = 0; start < cleaned.length; start += 650) {
+        for (
+          let start = 0;
+          start < cleaned.length && assetChunks < maxChunksPerAsset;
+          start += 650
+        ) {
           const content = cleaned.slice(start, start + 800).trim();
           if (content.length < 40) break;
           const id = crypto.randomUUID();
@@ -68,6 +81,7 @@ async function main() {
             },
           });
           totalChunks += 1;
+          assetChunks += 1;
           chunkIdx += 1;
 
           if (apiKey) {

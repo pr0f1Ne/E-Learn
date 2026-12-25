@@ -16,132 +16,389 @@ interface OpenPdfSource {
 
 function getSourcesForCourse(courseCode: string, courseTitle: string): [OpenPdfSource, OpenPdfSource] {
   const code = courseCode.toUpperCase();
+  const titleLower = courseTitle.toLowerCase();
 
+  // 1. Phát triển ứng dụng Web (INT3306)
   if (code.startsWith('INT3306')) {
     return [
       {
-        lessonTitle: 'Giáo trình Giao thức HTTP, RESTful API & Quản lý Phiên Cookie (RFC 6265).pdf',
+        lessonTitle: 'Stanford CS142 — Giao thức HTTP, Phiên Cookie & Kiến trúc Web.pdf',
         urls: [
-          'https://www.rfc-editor.org/rfc/pdfrfc/rfc6265.txt.pdf',
-          'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+          'https://web.stanford.edu/class/cs142/lectures/HTTP.pdf',
+          'https://www.rfc-editor.org/rfc/rfc9110.pdf',
         ],
         topics: [
-          'HTTP State Management Mechanism (HttpOnly, Secure, SameSite Cookies)',
+          'HTTP Request/Response Lifecycle, Headers, Caching & Cookie State Management',
           'RESTful Resource Modeling, Idempotency & Status Codes (200, 201, 401, 403, 409, 422)',
           'Double-Submit CSRF Token Verification & Session Hashing in PostgreSQL',
         ],
       },
       {
-        lessonTitle: 'Tài liệu Bảo mật Web & Xác thực Phiên hiện đại (IETF HTTP Auth RFC 7235).pdf',
+        lessonTitle: 'UC Irvine (Roy Fielding) — Kiến trúc RESTful API & Hệ thống Web phân tán.pdf',
         urls: [
-          'https://www.rfc-editor.org/rfc/pdfrfc/rfc7235.txt.pdf',
-          'https://cs229.stanford.edu/section/cs229-prob.pdf',
+          'https://www.ics.uci.edu/~fielding/pubs/dissertation/fielding_dissertation.pdf',
+          'https://web.stanford.edu/class/cs142/lectures/HTML.pdf',
         ],
         topics: [
-          'Authentication Challenges, Credential Protection & Access Control Policies',
-          'Cross-Site Scripting (XSS) Defense & Content Security Policy (CSP)',
-          'Role-Based & Ownership-Based Authorization (ADMIN > INSTRUCTOR > STUDENT)',
+          'Representational State Transfer (REST) Architectural Constraints & Uniform Interface',
+          'Statelessness, Layered Systems, Client-Server Separation & Cacheability',
+          'Modern Full-Stack Web Engineering & API Security Best Practices',
         ],
       },
     ];
   }
 
-  if (code.startsWith('INT3307')) {
-    return [
-      {
-        lessonTitle: 'Giáo trình Giao thức Truyền vận TCP/IP (IETF RFC 793 - Open University Spec).pdf',
-        urls: ['https://www.rfc-editor.org/rfc/pdfrfc/rfc793.txt.pdf'],
-        topics: [
-          'OSI & TCP/IP 5-Layer Reference Architecture',
-          'Three-Way Handshake, Flow Control, Congestion Control (AIMD, Slow Start)',
-          'Reliable Byte-Stream Transport & Segment Header Structure',
-        ],
-      },
-      {
-        lessonTitle: 'Bài giảng Hệ thống Phân giải Tên miền DNS (IETF RFC 1034).pdf',
-        urls: ['https://www.rfc-editor.org/rfc/pdfrfc/rfc1034.txt.pdf'],
-        topics: [
-          'Hierarchical Namespace, Authoritative Name Servers & Recursive Resolvers',
-          'Resource Records (A, AAAA, CNAME, MX, NS, TXT) & Caching TTL',
-          'UDP/TCP Transport in Application Layer Protocols',
-        ],
-      },
-    ];
-  }
-
-  if (code.startsWith('INT3405') || code.startsWith('INT3401')) {
-    return [
-      {
-        lessonTitle: 'Stanford CS229 OpenCourseWare - Đại số Tuyến tính cho AI & Học máy.pdf',
-        urls: [
-          'https://cs229.stanford.edu/section/cs229-linalg.pdf',
-          'https://arxiv.org/pdf/1706.03762.pdf',
-        ],
-        topics: [
-          'Matrix Calculus, Gradients, Hessians & Spectral Decomposition',
-          'State-Space Search (BFS, DFS, A* Admissible Heuristics) & Optimization',
-          'Principal Component Analysis (PCA) & Least-Squares Formulation',
-        ],
-      },
-      {
-        lessonTitle: 'Stanford CS229 OpenCourseWare - Lý thuyết Xác suất & Thống kê Học máy.pdf',
-        urls: [
-          'https://cs229.stanford.edu/section/cs229-prob.pdf',
-          'https://www.rfc-editor.org/rfc/pdfrfc/rfc4180.txt.pdf',
-        ],
-        topics: [
-          'Random Variables, Conditional Distributions, Bayes Theorem & MLE',
-          'Supervised vs. Unsupervised Learning, Cross-Entropy Loss & Regularization',
-          'Bias-Variance Tradeoff & Generalization Bounds',
-        ],
-      },
-    ];
-  }
-
-  if (code.startsWith('MAT1041') || code.startsWith('MAT1093')) {
-    return [
-      {
-        lessonTitle: `Bài giảng Đại học Mở (Stanford Open Notes) - ${courseCode} Phần 1.pdf`,
-        urls: ['https://cs229.stanford.edu/section/cs229-linalg.pdf'],
-        topics: [
-          'Vector Spaces, Linear Independence, Rank & Eigenvalue Problems',
-          'Limits, Continuity, Multivariable Differentiation & Taylor Series',
-          'Mathematical Foundations for Computer Science (CN8 Curriculum)',
-        ],
-      },
-      {
-        lessonTitle: `Tài liệu Bài tập & Xác suất Toán Tin - ${courseCode} Phần 2.pdf`,
-        urls: ['https://cs229.stanford.edu/section/cs229-prob.pdf'],
-        topics: [
-          'Combinatorics, Discrete Structures & Recurrence Relations',
-          'Worked University Problem Sets & Proof Techniques',
-          'Applications to Algorithm Complexity Analysis',
-        ],
-      },
-    ];
-  }
-
+  // 2. Hệ quản trị Cơ sở dữ liệu (INT2211)
   if (code.startsWith('INT2211')) {
     return [
       {
-        lessonTitle: 'Giáo trình Hệ quản trị CSDL Quan hệ, Chuẩn hóa BCNF & Giao dịch ACID.pdf',
-        urls: [
-          'https://arxiv.org/pdf/1905.06420.pdf',
-          'https://www.rfc-editor.org/rfc/pdfrfc/rfc4180.txt.pdf',
-        ],
+        lessonTitle: 'Tối ưu hóa Truy vấn DBMS — Cardinality, Cost Model & Query Plan (arXiv:2101.01507).pdf',
+        urls: ['https://arxiv.org/pdf/2101.01507.pdf'],
         topics: [
-          'Relational Algebra, SQL Query Optimization & B+Tree Indexing',
+          'Relational Algebra, SQL Query Optimization, Cardinality Estimation & Cost Model',
+          'B+Tree Indexing, Composite Indexes, Partial Indexes & EXPLAIN ANALYZE',
           'Functional Dependencies, 3NF & Boyce-Codd Normal Form (BCNF)',
-          'ACID Transactions, MVCC, Write-Ahead Logging (WAL) & Pessimistic Locking',
         ],
       },
       {
-        lessonTitle: 'Đặc tả Định dạng Dữ liệu Bảng & Trao đổi Bản ghi (RFC 4180).pdf',
-        urls: ['https://www.rfc-editor.org/rfc/pdfrfc/rfc4180.txt.pdf'],
+        lessonTitle: 'Giao dịch ACID & Mức cô lập ANSI SQL Isolation Levels (Jim Gray, cs/0701157).pdf',
+        urls: ['https://arxiv.org/pdf/cs/0701157.pdf'],
         topics: [
-          'Bulk Data Import/Export Pipelines & Schema Validation',
-          'Concurrency Isolation Levels (Read Committed, Repeatable Read, Serializable)',
-          'Deadlock Detection & Recovery in PostgreSQL',
+          'ACID Transactions, Read Committed, Repeatable Read, Snapshot Isolation & Serializable',
+          'Concurrency Anomalies (Dirty Read, Non-Repeatable Read, Phantom Read, Write Skew)',
+          'MVCC, Pessimistic Locking (SELECT FOR UPDATE) & Deadlock Prevention in PostgreSQL',
+        ],
+      },
+    ];
+  }
+
+  // 3. An toàn và Bảo mật Thông tin (INT3307)
+  if (code.startsWith('INT3307')) {
+    return [
+      {
+        lessonTitle: 'NIST SP 800-63B — Xác thực số, Quản lý Phiên & Bảo mật Thông tin Đăng nhập.pdf',
+        urls: [
+          'https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63b.pdf',
+          'https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nistir7694.pdf',
+        ],
+        topics: [
+          'Digital Authentication, Salted Password Hashing (scrypt/Argon2) & Session Security',
+          'Role-Based Access Control (RBAC), Preventing IDOR & Privilege Escalation',
+          'Multi-Factor Authentication, Rate Limiting & Brute-Force Mitigation',
+        ],
+      },
+      {
+        lessonTitle: 'NIST SP 800-218 — Khung Phát triển Phần mềm An toàn & Phòng thủ OWASP (SSDF).pdf',
+        urls: [
+          'https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf',
+          'https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nistir7694.pdf',
+        ],
+        topics: [
+          'Secure Software Development Framework (SSDF) & OWASP Top 10 Mitigation',
+          'XSS, CSRF, SQL Injection, Malicious Upload Scanning (Magic Bytes / ClamAV)',
+          'Prompt Injection Defense & Least-Privilege Security Architecture',
+        ],
+      },
+    ];
+  }
+
+  // 4. Trí tuệ nhân tạo (INT3401) — UC Berkeley CS188
+  if (code.startsWith('INT3401')) {
+    return [
+      {
+        lessonTitle: 'UC Berkeley CS188 — Tìm kiếm Heuristic & Giải thuật A* (Note 02).pdf',
+        urls: [
+          'https://inst.eecs.berkeley.edu/~cs188/sp24/assets/notes/cs188-sp24-note02.pdf',
+          'https://inst.eecs.berkeley.edu/~cs188/fa23/assets/notes/cs188-fa23-note02.pdf',
+        ],
+        topics: [
+          'Intelligent Agents, Uninformed Search (BFS, DFS, UCS) & State-Space Graphs',
+          'Informed Search, Greedy Best-First Search & A* Search Algorithm',
+          'Admissible & Consistent Heuristics (Manhattan Distance, Misplaced Tiles)',
+        ],
+      },
+      {
+        lessonTitle: 'UC Berkeley CS188 — Tìm kiếm Đối kháng, Minimax & Cắt tỉa Alpha-Beta (Note 05).pdf',
+        urls: [
+          'https://inst.eecs.berkeley.edu/~cs188/sp24/assets/notes/cs188-sp24-note05.pdf',
+          'https://inst.eecs.berkeley.edu/~cs188/fa23/assets/notes/cs188-fa23-note05.pdf',
+        ],
+        topics: [
+          'Adversarial Search, Zero-Sum Game Trees & Minimax Optimal Decisions',
+          'Alpha-Beta Pruning, Depth-Limited Evaluation Functions & Expectimax',
+          'Knowledge Representation, Reasoning & Multi-Agent Planning',
+        ],
+      },
+    ];
+  }
+
+  // 5. Học máy - Machine Learning (INT3405) — Stanford CS229 ML Notes
+  if (code.startsWith('INT3405')) {
+    return [
+      {
+        lessonTitle: 'Stanford CS229 — Học có giám sát, Hồi quy Tuyến tính & Logistic (Notes 1).pdf',
+        urls: ['https://cs229.stanford.edu/notes2021fall/cs229-notes1.pdf'],
+        topics: [
+          'Supervised Learning, Linear Regression, Gradient Descent & Normal Equations',
+          'Logistic Regression, Maximum Likelihood Estimation & Newton Method',
+          'Generalized Linear Models, Bias-Variance Tradeoff & Regularization (L1/L2)',
+        ],
+      },
+      {
+        lessonTitle: 'Stanford CS229 — Máy Vector Hỗ trợ (SVM) & Phương pháp Kernel (Notes 3).pdf',
+        urls: ['https://cs229.stanford.edu/notes2021fall/cs229-notes3.pdf'],
+        topics: [
+          'Functional & Geometric Margins, Optimal Margin Classifier & Lagrange Duality',
+          'Kernel Trick (RBF, Polynomial Kernels) & Soft-Margin Support Vector Machines',
+          'Cross-Validation, Precision/Recall/F1-Score & Preventing Data Leakage',
+        ],
+      },
+    ];
+  }
+
+  // 6. Nhập môn lập trình (INT1008)
+  if (code.startsWith('INT1008')) {
+    return [
+      {
+        lessonTitle: 'Think Python 2e — Tư duy Lập trình, Biến, Hàm & Điều khiển Luồng.pdf',
+        urls: ['https://greenteapress.com/thinkpython2/thinkpython2.pdf'],
+        topics: [
+          'Variables, Expressions, Control Flow, Functions & Recursion',
+          'Problem Decomposition, Debugging & Modular Program Design',
+          'Strings, Lists, Dictionaries, Files & Basic Algorithmic Thinking',
+        ],
+      },
+      {
+        lessonTitle: 'Think Python — Thực hành Cấu trúc Dữ liệu Cơ bản & Bài tập Lập trình.pdf',
+        urls: ['https://greenteapress.com/thinkpython/thinkpython.pdf'],
+        topics: [
+          'Iteration, Conditional Logic, Tuples & Data Structure Selection',
+          'Case Studies, Input/Output Processing & Testing Basics',
+          'Introductory Programming Lab Exercises for CS Freshmen',
+        ],
+      },
+    ];
+  }
+
+  // 7. Toán học rời rạc (INT1050)
+  if (code.startsWith('INT1050')) {
+    return [
+      {
+        lessonTitle: 'UC Berkeley CS70 — Logic Mệnh đề, Kỹ thuật Chứng minh & Quy nạp (Note 1).pdf',
+        urls: [
+          'https://eecs70.org/assets/pdf/notes/n1.pdf',
+          'https://eecs70.org/assets/pdf/notes/n2.pdf',
+        ],
+        topics: [
+          'Propositional & Predicate Logic, Quantifiers & Logical Equivalence',
+          'Direct Proof, Proof by Contradiction & Mathematical Induction',
+          'Modular Arithmetic, Stable Matching & Formal Reasoning',
+        ],
+      },
+      {
+        lessonTitle: 'Oscar Levin — Giáo trình Toán học Rời rạc Mở (Tập hợp, Tổ hợp & Đồ thị).pdf',
+        urls: ['https://discrete.openmathbooks.org/pdfs/dmoi3-tablet.pdf'],
+        topics: [
+          'Set Theory, Functions, Relations, Counting & Combinatorics',
+          'Recurrence Relations, Generating Functions & Pigeonhole Principle',
+          'Graph Theory, Trees, Planar Graphs & Discrete Structures',
+        ],
+      },
+    ];
+  }
+
+  // 8. Lập trình hướng đối tượng (INT2204)
+  if (code.startsWith('INT2204')) {
+    return [
+      {
+        lessonTitle: 'Think Java 2e — Lập trình Hướng đối tượng (Lớp, Đóng gói, Kế thừa & Đa hình).pdf',
+        urls: ['https://greenteapress.com/thinkjava7/thinkjava2.pdf'],
+        topics: [
+          'Classes, Objects, Encapsulation, Constructors & Immutability',
+          'Inheritance, Polymorphism, Abstract Classes & Interfaces',
+          'Design Principles (SOLID), Collections & Unit Testing in OOP',
+        ],
+      },
+      {
+        lessonTitle: 'Think Java — Thiết kế Hệ thống Hướng đối tượng & Bài tập Thực hành.pdf',
+        urls: ['https://greenteapress.com/thinkjava6/thinkjava.pdf'],
+        topics: [
+          'Object-Oriented Modeling, Composition vs. Inheritance & UML Diagrams',
+          'Exception Handling, Generics & Reusable Class Hierarchies',
+          'Worked OOP Case Studies & Programming Assignments',
+        ],
+      },
+    ];
+  }
+
+  // 9. Cấu trúc dữ liệu và giải thuật (INT2210)
+  if (code.startsWith('INT2210')) {
+    return [
+      {
+        lessonTitle: 'Open Data Structures (C++) — Mảng, Danh sách, Cây Tìm kiếm & Đồ thị.pdf',
+        urls: ['https://opendatastructures.org/ods-cpp.pdf'],
+        topics: [
+          'Asymptotic Complexity (Big-O), Array-Based Lists & Linked Lists',
+          'Binary Search Trees, Balanced Trees (Red-Black / AVL) & Skip Lists',
+          'Graph Representations, BFS/DFS Traversals & Shortest Paths',
+        ],
+      },
+      {
+        lessonTitle: 'Open Data Structures (Java) — Bảng băm, Heap & Thuật toán Sắp xếp.pdf',
+        urls: ['https://opendatastructures.org/ods-java.pdf'],
+        topics: [
+          'Hash Tables, Chaining, Linear Probing & Amortized Analysis',
+          'Binary Heaps, Priority Queues, Merge Sort, Quick Sort & Radix Sort',
+          'Data Structure Performance Trade-offs & Implementation Patterns',
+        ],
+      },
+    ];
+  }
+
+  // 10. Giải tích 1 (MAT1041)
+  if (code.startsWith('MAT1041')) {
+    return [
+      {
+        lessonTitle: 'Whitman Calculus — Hình học Giải tích, Giới hạn & Đạo hàm Một biến.pdf',
+        urls: ['https://www.whitman.edu/mathematics/calculus/calculus_01_Analytic_Geometry.pdf'],
+        topics: [
+          'Analytic Geometry, Functions, Limits & Continuity',
+          'Derivatives, Chain Rule, Optimization & Mean Value Theorem',
+          'Single-Variable Differential Calculus for Engineering',
+        ],
+      },
+      {
+        lessonTitle: 'Whitman Calculus — Phép tính Tích phân Một biến & Ứng dụng (Chương 7).pdf',
+        urls: ['https://www.whitman.edu/mathematics/calculus/calculus_07_Integration.pdf'],
+        topics: [
+          'Riemann Sums, Fundamental Theorem of Calculus & Antiderivatives',
+          'Integration by Parts, Substitution & Improper Integrals',
+          'Applications of Integration to Area, Volume & Differential Equations',
+        ],
+      },
+    ];
+  }
+
+  // 11. Giải tích 2 (MAT1042)
+  if (code.startsWith('MAT1042')) {
+    return [
+      {
+        lessonTitle: 'Whitman Multivariable Calculus — Đạo hàm Riêng, Gradient & Cực trị Nhiều biến.pdf',
+        urls: [
+          'https://www.whitman.edu/mathematics/multivariable/multivariable_14_Partial_Differentiation.pdf',
+        ],
+        topics: [
+          'Functions of Several Variables, Partial Derivatives & Tangent Planes',
+          'Directional Derivatives, Gradient Vectors & Chain Rule in R^n',
+          'Multivariable Optimization & Lagrange Multipliers',
+        ],
+      },
+      {
+        lessonTitle: 'Whitman Multivariable Calculus — Tích phân Bội & Giải tích Vector.pdf',
+        urls: [
+          'https://www.whitman.edu/mathematics/multivariable/multivariable_15_Multiple_Integration.pdf',
+          'https://www.whitman.edu/mathematics/multivariable/multivariable_16_Vector_Calculus.pdf',
+        ],
+        topics: [
+          'Double & Triple Integrals in Cartesian, Polar, Cylindrical & Spherical Coordinates',
+          'Line Integrals, Surface Integrals, Green, Stokes & Divergence Theorems',
+          'Applications of Multivariable Calculus to Optimization & Physics',
+        ],
+      },
+    ];
+  }
+
+  // 12. Đại số (MAT1093)
+  if (code.startsWith('MAT1093')) {
+    return [
+      {
+        lessonTitle: 'Stanford CS229 — Đại số Tuyến tính, Ma trận, Hạng & Trị riêng.pdf',
+        urls: ['https://cs229.stanford.edu/section/cs229-linalg.pdf'],
+        topics: [
+          'Matrix Operations, Linear Independence, Rank & Determinants',
+          'Eigenvalues, Eigenvectors, Orthogonal Projections & Spectral Theorem',
+          'Matrix Calculus, Gradients & Quadratic Forms',
+        ],
+      },
+      {
+        lessonTitle: 'UC Davis — Giáo trình Đại số Tuyến tính (Không gian Vector & Ánh xạ Tuyến tính).pdf',
+        urls: ['https://www.math.ucdavis.edu/~linear/linear-guest.pdf'],
+        topics: [
+          'Vector Spaces, Subspaces, Basis, Dimension & Linear Transformations',
+          'Gaussian Elimination, LU/QR Factorization & Inner Product Spaces',
+          'Singular Value Decomposition (SVD) & Least Squares Solutions',
+        ],
+      },
+    ];
+  }
+
+  // 13. Xác suất thống kê (MAT1101)
+  if (code.startsWith('MAT1101')) {
+    return [
+      {
+        lessonTitle: 'Stanford CS229 — Lý thuyết Xác suất, Biến ngẫu nhiên & Định lý Bayes.pdf',
+        urls: ['https://cs229.stanford.edu/section/cs229-prob.pdf'],
+        topics: [
+          'Probability Spaces, Conditional Probability, Independence & Bayes Rule',
+          'Discrete & Continuous Random Variables, Expectation & Variance',
+          'Gaussian, Bernoulli, Poisson Distributions & Law of Large Numbers',
+        ],
+      },
+      {
+        lessonTitle: 'Think Stats 2e — Thống kê Ứng dụng, Kiểm định Giả thuyết & Phân tích Dữ liệu.pdf',
+        urls: ['https://greenteapress.com/thinkstats2/thinkstats2.pdf'],
+        topics: [
+          'Exploratory Data Analysis, PMF, CDF, Estimation & Confidence Intervals',
+          'Hypothesis Testing, p-values, Correlation & Linear Regression',
+          'Statistical Inference for Data Science & Computer Science',
+        ],
+      },
+    ];
+  }
+
+  // 14. Lớp AI Agent / LLM (theo tên học phần)
+  if (titleLower.includes('agent') || titleLower.includes('llm') || titleLower.includes('rag')) {
+    return [
+      {
+        lessonTitle: 'ReAct — Kết hợp Suy luận và Hành động trong AI Agents (arXiv:2210.03629).pdf',
+        urls: ['https://arxiv.org/pdf/2210.03629.pdf'],
+        topics: [
+          'Reasoning & Acting (ReAct) Paradigm for Tool-Using LLM Agents',
+          'Function Calling, Multi-Agent Orchestration & Human-in-the-Loop Safety',
+          'Evaluating Agent Reliability & Reducing Hallucination with Grounded Tools',
+        ],
+      },
+      {
+        lessonTitle: 'RAG — Retrieval-Augmented Generation cho Hệ thống Hỏi đáp Tri thức (arXiv:2005.11401).pdf',
+        urls: ['https://arxiv.org/pdf/2005.11401.pdf'],
+        topics: [
+          'Dense Passage Retrieval, Vector Embeddings & Non-Parametric Memory',
+          'Chunking Strategies, Hybrid Retrieval & Citation Grounding',
+          'Production RAG Guardrails, Abstention & Prompt Injection Defense',
+        ],
+      },
+    ];
+  }
+
+  // 15. Lớp Web khác (theo tên học phần)
+  if (titleLower.includes('web')) {
+    return [
+      {
+        lessonTitle: 'Stanford CS142 — Ngôn ngữ Đánh dấu HTML & Cấu trúc Trang Web.pdf',
+        urls: ['https://web.stanford.edu/class/cs142/lectures/HTML.pdf'],
+        topics: [
+          'Semantic HTML5 Document Structure, DOM Tree & Web Accessibility',
+          'Forms, Client-Server Request Lifecycle & Browser Rendering Pipeline',
+          'Frontend Engineering Foundations for Modern Web Applications',
+        ],
+      },
+      {
+        lessonTitle: 'Stanford CS142 — Thiết kế Giao diện CSS, Layout & Responsive Web.pdf',
+        urls: ['https://web.stanford.edu/class/cs142/lectures/CSS.pdf'],
+        topics: [
+          'CSS Box Model, Flexbox, Grid Layout & Responsive Breakpoints',
+          'Selectors, Specificity, Design Systems & Web Typography',
+          'Cross-Browser Styling & Performance Best Practices',
         ],
       },
     ];
@@ -149,24 +406,21 @@ function getSourcesForCourse(courseCode: string, courseTitle: string): [OpenPdfS
 
   return [
     {
-      lessonTitle: `Giáo trình & Bài giảng Học phần Mở (OpenCourseWare) - ${courseCode}.pdf`,
-      urls: [
-        'https://cs229.stanford.edu/section/cs229-linalg.pdf',
-        'https://www.rfc-editor.org/rfc/pdfrfc/rfc2119.txt.pdf',
-      ],
+      lessonTitle: `Giáo trình & Bài giảng Học phần Mở — ${courseTitle} (${courseCode}).pdf`,
+      urls: [],
       topics: [
         `Core Academic Syllabus & Lecture Notes for ${courseTitle} (${courseCode})`,
-        'Fundamental Data Models, Abstractions, Memory Management & Complexity',
+        'Fundamental Models, Abstractions, System Design & Complexity Analysis',
         'Software Verification, Clean Architecture & Engineering Standards',
       ],
     },
     {
-      lessonTitle: `Tài liệu Tham khảo Kỹ thuật & Chuẩn Đặc tả Phần mềm - ${courseCode}.pdf`,
-      urls: ['https://www.rfc-editor.org/rfc/pdfrfc/rfc2119.txt.pdf'],
+      lessonTitle: `Tài liệu Tham khảo & Hướng dẫn Thực hành — ${courseTitle} (${courseCode}).pdf`,
+      urls: [],
       topics: [
-        'Formal Requirement Keywords (MUST, SHOULD, MAY) in Technical Specifications',
-        'Structured Lab Exercises, Problem-Solving Walkthroughs & Rubrics',
-        'Self-Study Reading Guide for CN8 Computer Science Students',
+        `Structured Lab Exercises & Problem-Solving Walkthroughs for ${courseTitle}`,
+        'Formal Technical Specifications, Evaluation Rubrics & Self-Study Guide',
+        'Applied Case Studies for Computer Science Students',
       ],
     },
   ];
@@ -268,7 +522,7 @@ async function downloadOrGeneratePdf(
     }
     try {
       const response = await fetch(url, {
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(20_000),
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; LearnFlowUniversityLMS/1.0)',
           Accept: 'application/pdf,*/*',
@@ -425,7 +679,10 @@ async function main(): Promise<void> {
       await ensurePdfLessonInModule(mod1.id, mod1.lessons, source1);
       await ensurePdfLessonInModule(mod2.id, mod2.lessons, source2);
 
-      // 3. Quét TẤT CẢ bài học PDF của khóa học: nếu thiếu activeVersion/READY hoặc thiếu file trên S3 -> tải bù ngay!
+      // 3. Quét TẤT CẢ bài học PDF của khóa học: nếu thiếu activeVersion/READY, thiếu file trên S3 hoặc bật FORCE_RESEED_PDFS -> tải & cập nhật ngay!
+      const forceReseed =
+        process.env.FORCE_RESEED_PDFS === 'true' || process.argv.includes('--force');
+
       const allPdfLessons = await prisma.lesson.findMany({
         where: { module: { courseId: course.id }, type: 'PDF' },
         include: { activeVersion: { include: { mediaAsset: true } }, module: true },
@@ -436,6 +693,7 @@ async function main(): Promise<void> {
         const lesson = allPdfLessons[idx]!;
         const activeAsset = lesson.activeVersion?.mediaAsset;
         if (
+          !forceReseed &&
           activeAsset &&
           activeAsset.status === 'READY' &&
           (await s3ObjectExists(s3, bucket, activeAsset.objectKey))
@@ -444,8 +702,9 @@ async function main(): Promise<void> {
         }
 
         const chosenSource = idx % 2 === 0 ? source1 : source2;
+        const effectiveTitle = forceReseed ? chosenSource.lessonTitle : lesson.title;
         const { buffer, origin } = await downloadOrGeneratePdf(
-          { ...chosenSource, lessonTitle: lesson.title },
+          { ...chosenSource, lessonTitle: effectiveTitle },
           course.courseCode,
           course.title,
         );
@@ -494,12 +753,15 @@ async function main(): Promise<void> {
 
         await prisma.lesson.update({
           where: { id: lesson.id },
-          data: { activeVersionId: newVer.id },
+          data: {
+            activeVersionId: newVer.id,
+            ...(forceReseed ? { title: effectiveTitle } : {}),
+          },
         });
 
         repairedLessons += 1;
         console.info(
-          `[PDF READY] ${course.courseCode} -> "${lesson.title}" (${Math.round(buffer.length / 1024)} KB, nguồn: ${origin})`,
+          `[PDF READY] ${course.courseCode} -> "${effectiveTitle}" (${Math.round(buffer.length / 1024)} KB, nguồn: ${origin})`,
         );
       }
 
