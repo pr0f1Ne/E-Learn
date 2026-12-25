@@ -227,6 +227,26 @@ describe('LearnFlow AI v2 — RAG Tutor, LangGraph Multi-Agent & Instructor Copi
       expect(gift.giftText).toContain('::Q1::');
       expect(gift.giftText).toContain('=');
 
+      // Giảng viên nhờ AI tạo bộ câu hỏi Quiz trực tiếp (JSON có cấu trúc)
+      await expect(
+        copilot.generateQuizQuestions('course-web', studentUser, {
+          questionCount: 3,
+          topic: 'REST API',
+          difficulty: 'MEDIUM',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      const directQuiz = await copilot.generateQuizQuestions('course-web', instructorUser, {
+        questionCount: 4,
+        topic: 'REST API & CSRF',
+        difficulty: 'MEDIUM',
+      });
+      expect(directQuiz.questions).toHaveLength(4);
+      for (const q of directQuiz.questions) {
+        expect(q.options.length).toBeGreaterThanOrEqual(2);
+        expect(q.options.filter((o) => o.isCorrect)).toHaveLength(1);
+      }
+
       // Giảng viên lấy gợi ý chấm bài
       const grade = await copilot.suggestAssignmentGrade('asg-1', instructorUser, {
         submissionId: 'sub-1',

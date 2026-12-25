@@ -405,6 +405,7 @@ export function CourseDetail({
                 <QuizEditor
                   lessonId={editingQuizLesson.id}
                   lessonTitle={editingQuizLesson.title}
+                  courseId={course.id}
                   session={session}
                   onClose={() => setEditingQuizLesson(null)}
                 />

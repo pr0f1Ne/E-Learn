@@ -20,11 +20,13 @@ import {
   aiChatRequestSchema,
   aiConfirmActionSchema,
   aiGenerateGiftSchema,
+  aiGenerateQuizSchema,
   aiSuggestGradeSchema,
   type AiChatResponse,
   type AiConversationDetailView,
   type AiConversationSummaryView,
   type AiGenerateGiftResponse,
+  type AiGenerateQuizResponse,
   type AiStatusResponse,
   type AiSuggestGradeResponse,
   type AiSummarizeDiscussionResponse,
@@ -195,6 +197,26 @@ export class AiController {
     }
 
     return await this.copilot.generateGiftQuiz(courseId, session.user, parsed.data);
+  }
+
+  @Post('courses/:courseId/generate-quiz')
+  @HttpCode(HttpStatus.OK)
+  async generateQuiz(
+    @Req() request: Request,
+    @Headers('x-csrf-token') csrf: string | undefined,
+    @Param('courseId') courseId: string,
+    @Body() body: unknown,
+  ): Promise<AiGenerateQuizResponse> {
+    const session = await this.auth.authenticate(sessionToken(request.headers.cookie));
+    this.auth.assertCsrf(session.csrfHash, csrf);
+    await this.enforceRateLimit(session.user.id);
+
+    const parsed = aiGenerateQuizSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw new UnprocessableEntityException('Tham số nhờ AI tạo Quiz không hợp lệ.');
+    }
+
+    return await this.copilot.generateQuizQuestions(courseId, session.user, parsed.data);
   }
 
   @Post('assignments/:assignmentId/suggest-grade')

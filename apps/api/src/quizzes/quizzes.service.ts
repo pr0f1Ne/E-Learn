@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type {
   ConfigureQuizInput,
+  InstructorQuizEditorView,
   QuizAttemptsOverviewResponse,
   QuizAttemptView,
   QuizResultView,
@@ -120,6 +121,55 @@ export class QuizzesService {
 
       return { quizId: quiz.id };
     });
+  }
+
+  /**
+   * Giảng viên / Admin: Lấy toàn bộ cấu hình câu hỏi & đáp án đúng để chỉnh sửa trong QuizEditor
+   */
+  async getInstructorQuizEditorView(
+    lessonId: string,
+    user: AuthUser,
+  ): Promise<InstructorQuizEditorView | null> {
+    const lesson = await this.database.client.lesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        module: { include: { course: true } },
+        quiz: {
+          include: {
+            questions: {
+              orderBy: { position: 'asc' },
+              include: { options: { orderBy: { position: 'asc' } } },
+            },
+          },
+        },
+      },
+    });
+    if (!lesson) throw new NotFoundException('Không tìm thấy bài học.');
+    if (lesson.type !== 'QUIZ') {
+      throw new BadRequestException('Bài học này không phải loại QUIZ.');
+    }
+    this.policy.assertCourseOwner(user, lesson.module.course.ownerId);
+
+    if (!lesson.quiz) return null;
+    return {
+      quizId: lesson.quiz.id,
+      lessonId: lesson.id,
+      durationMinutes: lesson.quiz.durationMinutes,
+      maxAttempts: lesson.quiz.maxAttempts,
+      passScore: lesson.quiz.passScore,
+      shuffleQuestions: lesson.quiz.shuffleQuestions ?? true,
+      shuffleOptions: lesson.quiz.shuffleOptions ?? true,
+      requireFullscreen: lesson.quiz.requireFullscreen ?? true,
+      maxViolations: lesson.quiz.maxViolations ?? 3,
+      questions: lesson.quiz.questions.map((q) => ({
+        prompt: q.prompt,
+        points: q.points,
+        options: q.options.map((o) => ({
+          content: o.content,
+          isCorrect: o.isCorrect,
+        })),
+      })),
+    };
   }
 
   /**

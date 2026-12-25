@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type {
+  AiGenerateQuizResponse,
   AiSummarizeDiscussionResponse,
   ApiError,
   AuthSessionResponse,
@@ -20,7 +21,6 @@ import { QuizEditor } from './QuizEditor';
 import { AssignmentPlayer } from './AssignmentPlayer';
 import { AssignmentEditor } from './AssignmentEditor';
 import { CourseGradebook } from './CourseGradebook';
-import { GiftConverterTool } from './GiftConverterTool';
 import { RollCallAttendance } from './RollCallAttendance';
 import { CourseDetail } from './CourseDetail';
 import { QuizAttemptManager } from './QuizAttemptManager';
@@ -96,6 +96,13 @@ export function LearningPlayer({
   const [selectedTargetModuleId, setSelectedTargetModuleId] = useState('');
   const [creatingAssessment, setCreatingAssessment] = useState(false);
   const [assessmentNotice, setAssessmentNotice] = useState('');
+
+  // Form AI tạo đề Quiz tự động 1-click cho Giảng viên
+  const [aiQuizTopic, setAiQuizTopic] = useState('');
+  const [aiQuizCount, setAiQuizCount] = useState(5);
+  const [aiQuizDifficulty, setAiQuizDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM');
+  const [aiQuizDuration, setAiQuizDuration] = useState(15);
+  const [aiCreatingQuiz, setAiCreatingQuiz] = useState(false);
 
   // Form tương tác (Reply thông báo, Đăng thông báo, Thảo luận)
   const [openReplyAnnId, setOpenReplyAnnId] = useState<string | null>(null);
@@ -190,6 +197,105 @@ export function LearningPlayer({
       setAssessmentNotice(caught instanceof Error ? caught.message : 'Có lỗi xảy ra khi tạo bài.');
     } finally {
       setCreatingAssessment(false);
+    }
+  }
+
+  async function handleAiCreateQuiz(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (aiCreatingQuiz) return;
+    setAiCreatingQuiz(true);
+    setAssessmentNotice('✨ AI đang đọc giáo trình môn học và soạn đề trắc nghiệm…');
+    try {
+      // 1. Nhờ Gemini AI sinh bộ câu hỏi JSON có cấu trúc
+      const aiRes = await fetch(`/api/v1/ai/courses/${encodeURIComponent(courseId)}/generate-quiz`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
+        body: JSON.stringify({
+          topic: aiQuizTopic.trim(),
+          questionCount: aiQuizCount,
+          difficulty: aiQuizDifficulty,
+        }),
+      });
+      if (!aiRes.ok) {
+        const err = (await aiRes.json()) as ApiError;
+        throw new Error(err.message || 'AI không thể sinh đề Quiz lúc này.');
+      }
+      const generated = (await aiRes.json()) as AiGenerateQuizResponse;
+
+      // 2. Đảm bảo có chương để gắn bài Quiz
+      let targetModuleId = selectedTargetModuleId || workspace?.modules[0]?.id || '';
+      if (!targetModuleId) {
+        const modRes = await fetch(`/api/v1/courses/${courseId}/modules`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
+          body: JSON.stringify({ title: 'Nội dung đánh giá & Bài tập' }),
+        });
+        if (!modRes.ok) {
+          const err = (await modRes.json()) as ApiError;
+          throw new Error(err.message || 'Không thể tạo chương mới cho bài Quiz.');
+        }
+        const createdMod = (await modRes.json()) as { id: string };
+        targetModuleId = createdMod.id;
+      }
+
+      // 3. Tạo Lesson QUIZ mới trong lớp
+      const lessonRes = await fetch(
+        `/api/v1/courses/${courseId}/modules/${targetModuleId}/lessons`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
+          body: JSON.stringify({ title: generated.suggestedTitle, type: 'QUIZ', required: false }),
+        },
+      );
+      if (!lessonRes.ok) {
+        const err = (await lessonRes.json()) as ApiError;
+        throw new Error(err.message || 'Không thể lưu bài Quiz vào lớp học phần.');
+      }
+      const createdLesson = (await lessonRes.json()) as { id: string; title: string };
+
+      // 4. Lưu ngay toàn bộ câu hỏi AI sinh ra để sinh viên có thể vào thi lập tức
+      const saveRes = await fetch(`/api/v1/lessons/${createdLesson.id}/quiz`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
+        body: JSON.stringify({
+          durationMinutes: aiQuizDuration,
+          maxAttempts: 3,
+          passScore: 70,
+          shuffleQuestions: true,
+          shuffleOptions: true,
+          requireFullscreen: true,
+          maxViolations: 3,
+          questions: generated.questions.map((q, qIdx) => ({
+            prompt: q.prompt,
+            position: qIdx + 1,
+            points: q.points,
+            options: q.options.map((o, oIdx) => ({
+              content: o.content,
+              isCorrect: o.isCorrect,
+              position: oIdx + 1,
+            })),
+          })),
+        }),
+      });
+      if (!saveRes.ok) {
+        const err = (await saveRes.json()) as ApiError;
+        throw new Error(err.message || 'Đã tạo bài Quiz nhưng chưa lưu được câu hỏi.');
+      }
+
+      setAiQuizTopic('');
+      await loadWorkspace();
+      setEditingQuizLesson({ id: createdLesson.id, title: createdLesson.title });
+      setAssessmentNotice(
+        `✅ ${generated.provider === 'GEMINI' ? 'Gemini AI' : 'AI cục bộ'} đã tạo xong đề "${createdLesson.title}" (${generated.questions.length} câu từ "${generated.sourceTitle}") và mở sẵn cho sinh viên vào làm! Bạn có thể xem lại hoặc chỉnh sửa ngay bên dưới.`,
+      );
+    } catch (caught) {
+      setAssessmentNotice(caught instanceof Error ? caught.message : 'Có lỗi khi nhờ AI tạo Quiz.');
+    } finally {
+      setAiCreatingQuiz(false);
     }
   }
 
@@ -786,34 +892,6 @@ export function LearningPlayer({
             <button type="button" className="uet-nav-link" onClick={onBack}>
               Dev Courses
             </button>
-            <button
-              type="button"
-              className={
-                activeTab === 'gift-moodle' && !selectedLesson
-                  ? 'uet-nav-link active'
-                  : 'uet-nav-link'
-              }
-              onClick={() => {
-                setSelectedLesson(null);
-                setActiveTab('gift-moodle');
-              }}
-            >
-              Convert GIFT Moodle
-            </button>
-            <button
-              type="button"
-              className={
-                activeTab === 'gift-qti' && !selectedLesson
-                  ? 'uet-nav-link active'
-                  : 'uet-nav-link'
-              }
-              onClick={() => {
-                setSelectedLesson(null);
-                setActiveTab('gift-qti');
-              }}
-            >
-              GIFT to QTI Converter
-            </button>
           </nav>
         </aside>
 
@@ -1117,43 +1195,121 @@ export function LearningPlayer({
             <div className="uet-section-panel">
               <h2 className="uet-home-heading">Quizzes</h2>
               {isStaff && (
-                <form
-                  onSubmit={(e) => void handleQuickCreateAssessment(e, 'QUIZ')}
-                  className="uet-inline-form"
-                  style={{ marginBottom: '16px' }}
-                >
-                  <strong>+ Tạo bài thi trắc nghiệm Quiz mới cho sinh viên</strong>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {workspace && workspace.modules.length > 0 && (
+                <>
+                  <form
+                    onSubmit={(e) => void handleAiCreateQuiz(e)}
+                    className="uet-inline-form"
+                    style={{
+                      marginBottom: '14px',
+                      background: '#f0fdfa',
+                      border: '1px solid #99f6e4',
+                    }}
+                  >
+                    <strong style={{ color: '#0f766e' }}>
+                      ✨ AI Tạo đề Quiz tự động từ tài liệu môn học (1 click — Sinh viên làm được ngay)
+                    </strong>
+                    <p style={{ margin: '2px 0 8px', fontSize: '13px', color: '#475569' }}>
+                      AI đọc giáo trình/nội dung lớp học phần, tự tạo bài Quiz hoàn chỉnh gồm câu hỏi & đáp án đúng. Bạn có thể xem lại hoặc sửa từng câu ngay sau khi tạo.
+                    </p>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      {workspace && workspace.modules.length > 0 && (
+                        <select
+                          value={selectedTargetModuleId || workspace.modules[0]!.id}
+                          onChange={(e) => setSelectedTargetModuleId(e.target.value)}
+                          style={{ minWidth: '170px' }}
+                        >
+                          {workspace.modules.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.title}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <input
+                        value={aiQuizTopic}
+                        onChange={(e) => setAiQuizTopic(e.target.value)}
+                        placeholder="Chủ đề mong muốn (để trống = AI tự tổng hợp theo toàn bộ môn học)…"
+                        style={{ flex: 1, minWidth: '240px' }}
+                      />
                       <select
-                        value={selectedTargetModuleId || workspace.modules[0]!.id}
-                        onChange={(e) => setSelectedTargetModuleId(e.target.value)}
-                        style={{ minWidth: '180px' }}
+                        value={aiQuizCount}
+                        onChange={(e) => setAiQuizCount(Number(e.target.value))}
+                        aria-label="Số câu hỏi"
                       >
-                        {workspace.modules.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.title}
-                          </option>
-                        ))}
+                        <option value={3}>3 câu hỏi</option>
+                        <option value={5}>5 câu hỏi</option>
+                        <option value={8}>8 câu hỏi</option>
+                        <option value={10}>10 câu hỏi</option>
                       </select>
-                    )}
-                    <input
-                      value={newQuizTitle}
-                      onChange={(e) => setNewQuizTitle(e.target.value)}
-                      placeholder="VD: Kiểm tra nhanh Chương 2 - Bảo mật Web…"
-                      style={{ flex: 1, minWidth: '220px' }}
-                      required
-                    />
-                    <button
-                      type="submit"
-                      className="primary-button"
-                      disabled={creatingAssessment}
-                    >
-                      {creatingAssessment ? 'Đang tạo…' : '+ Tạo Quiz'}
-                    </button>
-                  </div>
-                  {assessmentNotice && <p role="status">{assessmentNotice}</p>}
-                </form>
+                      <select
+                        value={aiQuizDifficulty}
+                        onChange={(e) =>
+                          setAiQuizDifficulty(e.target.value as 'EASY' | 'MEDIUM' | 'HARD')
+                        }
+                        aria-label="Độ khó"
+                      >
+                        <option value="EASY">Mức Cơ bản</option>
+                        <option value="MEDIUM">Mức Trung bình</option>
+                        <option value="HARD">Mức Nâng cao</option>
+                      </select>
+                      <select
+                        value={aiQuizDuration}
+                        onChange={(e) => setAiQuizDuration(Number(e.target.value))}
+                        aria-label="Thời lượng thi"
+                      >
+                        <option value={10}>10 phút</option>
+                        <option value={15}>15 phút</option>
+                        <option value={30}>30 phút</option>
+                        <option value={45}>45 phút</option>
+                      </select>
+                      <button
+                        type="submit"
+                        className="primary-button"
+                        disabled={aiCreatingQuiz}
+                      >
+                        {aiCreatingQuiz ? '✨ AI đang tạo đề…' : '✨ AI Tạo Quiz ngay'}
+                      </button>
+                    </div>
+                  </form>
+
+                  <form
+                    onSubmit={(e) => void handleQuickCreateAssessment(e, 'QUIZ')}
+                    className="uet-inline-form"
+                    style={{ marginBottom: '16px' }}
+                  >
+                    <strong>+ Hoặc tự tạo bài thi Quiz thủ công</strong>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {workspace && workspace.modules.length > 0 && (
+                        <select
+                          value={selectedTargetModuleId || workspace.modules[0]!.id}
+                          onChange={(e) => setSelectedTargetModuleId(e.target.value)}
+                          style={{ minWidth: '180px' }}
+                        >
+                          {workspace.modules.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.title}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <input
+                        value={newQuizTitle}
+                        onChange={(e) => setNewQuizTitle(e.target.value)}
+                        placeholder="VD: Kiểm tra nhanh Chương 2 - Bảo mật Web…"
+                        style={{ flex: 1, minWidth: '220px' }}
+                        required
+                      />
+                      <button
+                        type="submit"
+                        className="switch-button"
+                        disabled={creatingAssessment}
+                      >
+                        {creatingAssessment ? 'Đang tạo…' : '+ Tạo thủ công'}
+                      </button>
+                    </div>
+                    {assessmentNotice && <p role="status">{assessmentNotice}</p>}
+                  </form>
+                </>
               )}
               {allLessons.filter((l) => l.type === 'QUIZ').length === 0 ? (
                 <p className="portal-empty-box">Chưa có bài kiểm tra trắc nghiệm nào trong lớp.</p>
@@ -1217,6 +1373,7 @@ export function LearningPlayer({
                   <QuizEditor
                     lessonId={editingQuizLesson.id}
                     lessonTitle={editingQuizLesson.title}
+                    courseId={courseId}
                     session={session}
                     onClose={() => setEditingQuizLesson(null)}
                   />
@@ -1623,7 +1780,7 @@ export function LearningPlayer({
                 </div>
               )}
             </div>
-          ) : activeTab === 'notebook' ? (
+          ) : (
             <div className="uet-section-panel">
               <h2 className="uet-home-heading">Class Notebook (Sổ tay Ghi chú Cá nhân)</h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
@@ -1651,10 +1808,6 @@ export function LearningPlayer({
                 </div>
               </div>
             </div>
-          ) : activeTab === 'gift-moodle' ? (
-            <GiftConverterTool mode="moodle" courseId={courseId} session={session} />
-          ) : (
-            <GiftConverterTool mode="qti" courseId={courseId} session={session} />
           )}
         </main>
       </div>

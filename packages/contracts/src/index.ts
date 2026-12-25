@@ -1258,6 +1258,52 @@ export interface AiGenerateGiftResponse {
   provider: 'GEMINI' | 'LOCAL_FALLBACK';
 }
 
+export const aiGenerateQuizSchema = z
+  .object({
+    mediaAssetId: z.string().uuid().optional().nullable(),
+    topic: z.string().trim().max(300).optional().default(''),
+    questionCount: z.number().int().min(1).max(15).default(5),
+    difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).default('MEDIUM'),
+  })
+  .strict();
+
+export type AiGenerateQuizInput = z.infer<typeof aiGenerateQuizSchema>;
+
+export interface AiGeneratedQuizOption {
+  content: string;
+  isCorrect: boolean;
+}
+
+export interface AiGeneratedQuizQuestion {
+  prompt: string;
+  points: number;
+  options: AiGeneratedQuizOption[];
+}
+
+export interface AiGenerateQuizResponse {
+  suggestedTitle: string;
+  questions: AiGeneratedQuizQuestion[];
+  sourceTitle: string;
+  provider: 'GEMINI' | 'LOCAL_FALLBACK';
+}
+
+export interface InstructorQuizEditorView {
+  quizId: string;
+  lessonId: string;
+  durationMinutes: number;
+  maxAttempts: number;
+  passScore: number;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  requireFullscreen: boolean;
+  maxViolations: number;
+  questions: Array<{
+    prompt: string;
+    points: number;
+    options: Array<{ content: string; isCorrect: boolean }>;
+  }>;
+}
+
 export const aiSuggestGradeSchema = z
   .object({
     submissionId: z.string().uuid(),

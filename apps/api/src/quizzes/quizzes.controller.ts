@@ -18,6 +18,7 @@ import {
   configureQuizSchema,
   reportProctorEventSchema,
   saveQuizAnswerSchema,
+  type InstructorQuizEditorView,
   type QuizAttemptsOverviewResponse,
   type QuizAttemptView,
   type QuizResultView,
@@ -52,6 +53,21 @@ export class QuizzesController {
     this.authService.assertCsrf(session.csrfHash, csrfToken);
     const parsed = configureQuizSchema.parse(body);
     return await this.quizzesService.configureQuiz(lessonId, session.user, parsed);
+  }
+
+  /**
+   * Giảng viên / Admin: Tải chi tiết câu hỏi & đáp án để chỉnh sửa trong QuizEditor
+   */
+  @Get('lessons/:lessonId/quiz/editor')
+  async getInstructorQuizEditor(
+    @Param('lessonId') lessonId: string,
+    @Req() request: Request,
+  ): Promise<InstructorQuizEditorView | null> {
+    const session = await this.authService.authenticate(sessionToken(request.headers.cookie));
+    if (!['INSTRUCTOR', 'ADMIN'].includes(session.user.role)) {
+      throw new ForbiddenException('Chỉ giảng viên phụ trách hoặc quản trị viên được xem đề gốc Quiz.');
+    }
+    return await this.quizzesService.getInstructorQuizEditorView(lessonId, session.user);
   }
 
   /**
