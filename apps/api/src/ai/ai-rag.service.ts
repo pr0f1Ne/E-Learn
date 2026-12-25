@@ -123,7 +123,7 @@ export class AiRagService {
     const minSimilarity = Number(process.env.AI_RAG_MIN_SIMILARITY ?? DEFAULT_MIN_VECTOR_SIMILARITY);
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (apiKey && this.hasRagClient()) {
+    if (apiKey && this.hasRagClient() && !overviewMode) {
       try {
         const vector = await this.embedQuery(cleanQuery, apiKey);
         if (vector) {
@@ -179,18 +179,97 @@ export class AiRagService {
       });
 
       if (chunks.length > 0) {
+        // Nếu người dùng yêu cầu tóm tắt / hỏi tổng quan (đặc biệt khi chỉ rõ tên 1 tệp PDF):
+        // lấy mẫu trải đều xuyên suốt các trang nội dung chính của tài liệu thay vì dồn ở trang đầu
+        if (overviewMode) {
+          const quotedMatch = cleanQuery.match(/["“«]([^"”»]{6,200})["”»]/);
+          const quotedNorm = quotedMatch?.[1] ? normalizeText(quotedMatch[1]) : '';
+          let targetPool = chunks;
+
+          if (quotedNorm) {
+            const byQuoted = chunks.filter((c) => {
+              const normTitle = normalizeText(c.title);
+              return normTitle.includes(quotedNorm) || quotedNorm.includes(normTitle);
+            });
+            if (byQuoted.length > 0) {
+              targetPool = byQuoted;
+            }
+          } else if (topicTokens.length > 0) {
+            // Tìm tệp PDF có tiêu đề khớp nhiều nhất với câu hỏi
+            const assetIds = [...new Set(chunks.map((c) => c.mediaAssetId))];
+            let bestAssetId: string | null = null;
+            let bestTitleScore = 0;
+            for (const aid of assetIds) {
+              const sample = chunks.find((c) => c.mediaAssetId === aid);
+              if (!sample) continue;
+              const normTitle = normalizeText(sample.title);
+              const tHits = topicTokens.reduce(
+                (acc, tok) => acc + (normTitle.includes(tok) ? 1 : 0),
+                0,
+              );
+              if (tHits > bestTitleScore) {
+                bestTitleScore = tHits;
+                bestAssetId = aid;
+              }
+            }
+            if (bestAssetId && bestTitleScore >= 2) {
+              targetPool = chunks.filter((c) => c.mediaAssetId === bestAssetId);
+            }
+          }
+
+          const desiredCount = Math.max(limit, 6);
+          const pickedOverview: typeof targetPool = [];
+          if (targetPool.length <= desiredCount) {
+            pickedOverview.push(...targetPool);
+          } else {
+            const step = (targetPool.length - 1) / (desiredCount - 1);
+            const seenIdx = new Set<number>();
+            for (let k = 0; k < desiredCount; k++) {
+              const idx = Math.round(k * step);
+              if (!seenIdx.has(idx) && targetPool[idx]) {
+                seenIdx.add(idx);
+                pickedOverview.push(targetPool[idx]!);
+              }
+            }
+          }
+
+          const citations: AiCitationView[] = pickedOverview.map((c) => ({
+            mediaAssetId: c.mediaAssetId,
+            title: c.title,
+            pageNumber: c.pageNumber,
+            excerpt: c.content.slice(0, 260),
+          }));
+          const bodyText = pickedOverview
+            .map((c) => `[${c.title} - Trang ${c.pageNumber}]: ${c.content}`)
+            .join('\n\n');
+          return {
+            citations,
+            contextText: `<course_material>\n${bodyText}\n</course_material>`,
+            source: 'LEXICAL',
+            inCourseScope: true,
+          };
+        }
+
         const scored = chunks
           .map((c) => {
-            const hay = normalizeText(`${c.title} ${c.content}`);
-            const hits = topicTokens.reduce((acc, tok) => acc + (hay.includes(tok) ? 1 : 0), 0);
-            return { chunk: c, score: hits };
+            const normContent = normalizeText(c.content);
+            const normTitle = normalizeText(c.title);
+            const contentHits = topicTokens.reduce(
+              (acc, tok) => acc + (normContent.includes(tok) ? 2 : 0),
+              0,
+            );
+            const titleHits = topicTokens.reduce(
+              (acc, tok) => acc + (normTitle.includes(tok) ? 1 : 0),
+              0,
+            );
+            return { chunk: c, score: contentHits + (contentHits > 0 ? titleHits : 0) };
           })
           .filter((item) => item.score > 0)
           .sort((a, b) => b.score - a.score)
           .slice(0, limit);
 
         // RAG Abstention Gate: Nếu người dùng hỏi chủ đề cụ thể nhưng 0 đoạn tài liệu khớp -> từ chối
-        if (scored.length === 0 && !overviewMode && topicTokens.length > 0) {
+        if (scored.length === 0 && topicTokens.length > 0) {
           return {
             citations: [],
             contextText: '',
