@@ -18,6 +18,19 @@ export function formatClassSchedule(course: CourseSummary): string {
   return `${dayLabel} (Tiết ${course.startPeriod} - ${course.endPeriod})`;
 }
 
+function buildAutoCourseSlug(courseCode: string, title: string): string {
+  const base = `${courseCode} ${title}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120);
+  const suffix = Date.now().toString(36).slice(-5);
+  return base ? `${base}-${suffix}` : `course-${suffix}`;
+}
+
 export function Courses({
   session,
   onBack,
@@ -34,7 +47,6 @@ export function Courses({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
-  const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [courseCode, setCourseCode] = useState('INT3306_1');
   const [credits, setCredits] = useState(3);
@@ -98,7 +110,7 @@ export function Courses({
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
         body: JSON.stringify({
           title,
-          slug,
+          slug: buildAutoCourseSlug(courseCode.trim() || 'INT3306_1', title),
           description,
           courseCode: courseCode.trim() || 'INT3306_1',
           credits: Number(credits) || 3,
@@ -115,7 +127,6 @@ export function Courses({
         throw new Error(body.message);
       }
       setTitle('');
-      setSlug('');
       setDescription('');
       await load();
     } catch (caught) {
@@ -211,17 +222,6 @@ export function Courses({
           </div>
 
           <div className="portal-form-row">
-            <div>
-              <label htmlFor="course-slug">Đường dẫn (chữ thường, số và dấu gạch ngang)</label>
-              <input
-                id="course-slug"
-                value={slug}
-                onChange={(event) => setSlug(event.target.value)}
-                pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                required
-                maxLength={160}
-              />
-            </div>
             <div>
               <label htmlFor="course-credits">Số tín chỉ (1 - 10 TC)</label>
               <input

@@ -156,7 +156,10 @@ export class AiToolsExecutor {
     const section = parsed.data;
     if (
       user.role !== 'STUDENT' &&
-      (section === 'registration' || section === 'my-learning' || section === 'transcript')
+      (section === 'registration' ||
+        section === 'my-learning' ||
+        section === 'transcript' ||
+        section === 'curriculum')
     ) {
       return {
         ok: false,

@@ -58,7 +58,8 @@ function App() {
         session?.user.role !== 'STUDENT' &&
         (action.section === 'registration' ||
           action.section === 'my-learning' ||
-          action.section === 'transcript')
+          action.section === 'transcript' ||
+          action.section === 'curriculum')
       ) {
         return;
       }
@@ -362,23 +363,23 @@ function App() {
                   >
                     <span>📊</span> Kết quả học tập (Bảng điểm)
                   </button>
+
+                  <button
+                    type="button"
+                    className={
+                      activeSection === 'curriculum' && !learningCourseId
+                        ? 'portal-nav-item active'
+                        : 'portal-nav-item'
+                    }
+                    onClick={() => {
+                      setLearningCourseId(null);
+                      setActiveSection('curriculum');
+                    }}
+                  >
+                    <span>🌳</span> Chương trình Đào tạo (CN8)
+                  </button>
                 </>
               )}
-
-              <button
-                type="button"
-                className={
-                  activeSection === 'curriculum' && !learningCourseId
-                    ? 'portal-nav-item active'
-                    : 'portal-nav-item'
-                }
-                onClick={() => {
-                  setLearningCourseId(null);
-                  setActiveSection('curriculum');
-                }}
-              >
-                <span>🌳</span> Chương trình Đào tạo (CN8)
-              </button>
 
               {(session.user.role === 'STUDENT' || session.user.role === 'ADMIN') && (
                 <button
@@ -466,11 +467,9 @@ function App() {
               <AcademicAnnouncements session={session} />
             ) : activeSection === 'transcript' && session.user.role === 'STUDENT' ? (
               <StudentTranscript onOpenCourse={setLearningCourseId} />
-            ) : activeSection === 'curriculum' ? (
+            ) : activeSection === 'curriculum' && session.user.role === 'STUDENT' ? (
               <CurriculumTree
-                {...(session.user.role === 'STUDENT'
-                  ? { onGoRegister: () => setActiveSection('registration') }
-                  : {})}
+                onGoRegister={() => setActiveSection('registration')}
                 onOpenCourse={setLearningCourseId}
               />
             ) : activeSection === 'tuition' ? (
