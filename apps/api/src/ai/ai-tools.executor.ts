@@ -445,16 +445,21 @@ export class AiToolsExecutor {
     const targetCredits = Math.min(24, Math.max(3, Math.round(rawTarget)));
 
     const tree = await this.curriculum.getCurriculumTree(user, 'CN8');
-    const currentEnrollments = await this.database.client.enrollment.findMany({
+    const allActiveEnrollments = await this.database.client.enrollment.findMany({
       where: { userId: user.id, status: 'ACTIVE' },
-      include: { course: true },
+      include: { course: { include: { semester: { select: { isCurrent: true } } } } },
     });
 
-    const currentCredits = currentEnrollments.reduce((sum, e) => sum + e.course.credits, 0);
-    const remainingCap = Math.max(0, 24 - currentCredits);
-    const budget = Math.min(targetCredits, remainingCap);
+    // Chỉ tính giới hạn 24 tín chỉ & trùng lịch cho học kỳ hiện tại (không cộng dồn môn đã học ở kỳ cũ ARCHIVED)
+    const currentTermEnrollments = allActiveEnrollments.filter(
+      (e) => e.course.status === 'PUBLISHED' && (e.course.semester?.isCurrent ?? true),
+    );
 
-    const occupiedSlots = currentEnrollments
+    const currentCredits = currentTermEnrollments.reduce((sum, e) => sum + e.course.credits, 0);
+    const remainingCap = Math.max(0, 24 - currentCredits);
+    const effectiveBudget = remainingCap >= 3 ? Math.min(targetCredits, remainingCap) : targetCredits;
+
+    const occupiedSlots = currentTermEnrollments
       .filter((e) => e.course.dayOfWeek && e.course.startPeriod && e.course.endPeriod)
       .map((e) => ({
         dayOfWeek: e.course.dayOfWeek!,
@@ -462,8 +467,10 @@ export class AiToolsExecutor {
         endPeriod: e.course.endPeriod!,
       }));
 
-    const availableNodes = tree.courses.filter((c) => c.status === 'AVAILABLE');
-    const openCourseIds = availableNodes
+    const candidateNodes = tree.courses.filter(
+      (c) => c.status === 'AVAILABLE' || c.status === 'LOCKED',
+    );
+    const openCourseIds = candidateNodes
       .map((c) => c.openCourseId)
       .filter((id): id is string => Boolean(id));
 
@@ -475,56 +482,115 @@ export class AiToolsExecutor {
         : [];
     const courseById = new Map(openCourses.map((c) => [c.id, c]));
 
-    const recommended: Array<{
+    type StudyPlanItem = {
       subjectCode: string;
       title: string;
       credits: number;
       recommendedSemester: number;
       schedule: string;
       openCourseCode: string | null;
-    }> = [];
+      eligible: boolean;
+      status: 'AVAILABLE' | 'LOCKED';
+      missingPrerequisites: string[];
+      scheduleConflict: boolean;
+    };
 
-    let plannedCredits = 0;
+    const sortNodes = (list: typeof candidateNodes) =>
+      [...list].sort((a, b) => {
+        const aOpen = a.openCourseId ? 0 : 1;
+        const bOpen = b.openCourseId ? 0 : 1;
+        if (aOpen !== bOpen) return aOpen - bOpen;
+        if (a.recommendedSemester !== b.recommendedSemester) {
+          return a.recommendedSemester - b.recommendedSemester;
+        }
+        return a.isMandatory === b.isMandatory ? 0 : a.isMandatory ? -1 : 1;
+      });
+
+    const formatSchedule = (openCourse: (typeof openCourses)[number] | undefined) =>
+      openCourse?.dayOfWeek && openCourse.startPeriod && openCourse.endPeriod
+        ? `Thứ ${openCourse.dayOfWeek} (Tiết ${openCourse.startPeriod}-${openCourse.endPeriod})`
+        : openCourse
+          ? 'Đang mở lớp (Học trực tuyến)'
+          : 'Dự kiến mở theo khung CTĐT CN8';
+
+    // 1. Nhóm môn ĐỦ điều kiện đăng ký ngay (AVAILABLE)
+    const availableNodes = sortNodes(candidateNodes.filter((c) => c.status === 'AVAILABLE'));
+    const eligibleNow: StudyPlanItem[] = [];
+    let plannedEligibleCredits = 0;
+
     for (const node of availableNodes) {
-      if (plannedCredits + node.credits > budget) continue;
-
+      if (plannedEligibleCredits + node.credits > effectiveBudget && eligibleNow.length >= 2) {
+        continue;
+      }
       const openCourse = node.openCourseId ? courseById.get(node.openCourseId) : undefined;
+      let scheduleConflict = false;
       if (openCourse?.dayOfWeek && openCourse.startPeriod && openCourse.endPeriod) {
-        const conflict = occupiedSlots.some(
+        scheduleConflict = occupiedSlots.some(
           (slot) =>
             slot.dayOfWeek === openCourse.dayOfWeek &&
             slot.startPeriod <= openCourse.endPeriod! &&
             openCourse.startPeriod! <= slot.endPeriod,
         );
-        if (conflict) continue;
-        occupiedSlots.push({
-          dayOfWeek: openCourse.dayOfWeek,
-          startPeriod: openCourse.startPeriod,
-          endPeriod: openCourse.endPeriod,
-        });
+        if (!scheduleConflict) {
+          occupiedSlots.push({
+            dayOfWeek: openCourse.dayOfWeek,
+            startPeriod: openCourse.startPeriod,
+            endPeriod: openCourse.endPeriod,
+          });
+        }
       }
 
-      plannedCredits += node.credits;
-      recommended.push({
+      plannedEligibleCredits += node.credits;
+      eligibleNow.push({
         subjectCode: node.subjectCode,
         title: node.title,
         credits: node.credits,
         recommendedSemester: node.recommendedSemester,
-        schedule:
-          openCourse?.dayOfWeek && openCourse.startPeriod && openCourse.endPeriod
-            ? `Thứ ${openCourse.dayOfWeek} (Tiết ${openCourse.startPeriod}-${openCourse.endPeriod})`
-            : 'Chưa xếp lịch cố định / Online',
+        schedule: formatSchedule(openCourse),
         openCourseCode: openCourse?.courseCode ?? null,
+        eligible: true,
+        status: 'AVAILABLE',
+        missingPrerequisites: [],
+        scheduleConflict,
       });
+      if (eligibleNow.length >= 6) break;
     }
+
+    // 2. Nhóm lộ trình tiếp theo — KỂ CẢ môn CHƯA đủ điều kiện tiên quyết (LOCKED) để sinh viên nắm lộ trình mở khóa
+    const lockedNodes = sortNodes(candidateNodes.filter((c) => c.status === 'LOCKED'));
+    const upcomingLocked: StudyPlanItem[] = lockedNodes.slice(0, 6).map((node) => {
+      const openCourse = node.openCourseId ? courseById.get(node.openCourseId) : undefined;
+      const missing =
+        node.missingPrerequisites.length > 0
+          ? node.missingPrerequisites.map((p) => `${p.subjectCode} (${p.title})`)
+          : node.prerequisiteCodes;
+      return {
+        subjectCode: node.subjectCode,
+        title: node.title,
+        credits: node.credits,
+        recommendedSemester: node.recommendedSemester,
+        schedule: formatSchedule(openCourse),
+        openCourseCode: openCourse?.courseCode ?? null,
+        eligible: false,
+        status: 'LOCKED',
+        missingPrerequisites: missing,
+        scheduleConflict: false,
+      };
+    });
+
+    const recommended: StudyPlanItem[] = [...eligibleNow, ...upcomingLocked];
+    const totalPlannedCredits = recommended.reduce((sum, item) => sum + item.credits, 0);
 
     return {
       ok: true,
-      summary: `Đề xuất ${recommended.length} học phần (${plannedCredits} TC) đủ tiên quyết & không trùng lịch`,
+      summary: `Lộ trình CN8 gợi ý ${recommended.length} học phần (${eligibleNow.length} môn đủ điều kiện học ngay, ${upcomingLocked.length} môn lộ trình tiếp theo cần hoàn thành tiên quyết)`,
       data: {
         currentCredits,
         remainingCreditCap: remainingCap,
-        plannedCredits,
+        plannedCredits: plannedEligibleCredits,
+        totalRoadmapCredits: totalPlannedCredits,
+        eligibleNow,
+        upcomingLocked,
         recommended,
       },
       uiAction: {

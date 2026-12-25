@@ -176,7 +176,7 @@ const STUDENT_TOOLS: GeminiFunctionDeclaration[] = [
   {
     name: 'recommend_cn8_study_plan',
     description:
-      'Phân tích khung chương trình đào tạo CN8, bảng điểm CPA hiện tại và lịch học các lớp đang mở để gợi ý các môn học phần nên đăng ký tiếp theo (đủ điều kiện tiên quyết, không trùng lịch, không vượt quá 24 tín chỉ).',
+      'Phân tích khung chương trình đào tạo CN8 và lịch học để gợi ý lộ trình đăng ký học phần toàn diện: bao gồm cả các môn ĐỦ điều kiện đăng ký ngay VÀ lộ trình các môn tiếp theo CHƯA đủ điều kiện tiên quyết (kèm rõ môn tiên quyết cần hoàn thành trước). Luôn trình bày rõ cả 2 nhóm cho sinh viên.',
     parameters: {
       type: 'OBJECT',
       properties: {

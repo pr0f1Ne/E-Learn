@@ -244,20 +244,54 @@ export class AiLangGraphOrchestrator {
         if (exec.ok && toolName === 'check_cn8_prerequisites') {
           detailText = String(exec.data.reason ?? exec.summary);
         } else if (exec.ok && toolName === 'recommend_cn8_study_plan') {
-          const recs =
-            (exec.data.recommended as Array<{
-              subjectCode: string;
-              title: string;
-              credits: number;
-              schedule: string;
-            }>) ?? [];
-          if (recs.length > 0) {
-            detailText =
-              `${exec.summary}:\n` +
-              recs
-                .map((r) => `• ${r.subjectCode} — ${r.title} (${r.credits} TC, ${r.schedule})`)
-                .join('\n');
+          type PlanItem = {
+            subjectCode: string;
+            title: string;
+            credits: number;
+            recommendedSemester: number;
+            schedule: string;
+            eligible?: boolean;
+            missingPrerequisites?: string[];
+            scheduleConflict?: boolean;
+          };
+          const eligibleNow = (exec.data.eligibleNow as PlanItem[] | undefined) ?? [];
+          const upcomingLocked = (exec.data.upcomingLocked as PlanItem[] | undefined) ?? [];
+          const fallbackRecs = (exec.data.recommended as PlanItem[] | undefined) ?? [];
+
+          const sections: string[] = [exec.summary];
+          if (eligibleNow.length > 0) {
+            sections.push(
+              '1. Các học phần ĐỦ điều kiện đăng ký ngay:\n' +
+                eligibleNow
+                  .map(
+                    (r) =>
+                      `• ${r.subjectCode} — ${r.title} (${r.credits} TC, HK${r.recommendedSemester}, ${r.schedule}${r.scheduleConflict ? ' · Lưu ý trùng lịch' : ''})`,
+                  )
+                  .join('\n'),
+            );
           }
+          if (upcomingLocked.length > 0) {
+            sections.push(
+              '2. Lộ trình học phần tiếp theo (chưa đủ điều kiện tiên quyết — cần học môn trước để mở khóa):\n' +
+                upcomingLocked
+                  .map((r) => {
+                    const missingText =
+                      r.missingPrerequisites && r.missingPrerequisites.length > 0
+                        ? `Cần hoàn thành trước: ${r.missingPrerequisites.join(', ')}`
+                        : 'Chưa đủ điều kiện tiên quyết';
+                    return `• ${r.subjectCode} — ${r.title} (${r.credits} TC, HK${r.recommendedSemester}, ${r.schedule}) · ${missingText}`;
+                  })
+                  .join('\n'),
+            );
+          }
+          if (eligibleNow.length === 0 && upcomingLocked.length === 0 && fallbackRecs.length > 0) {
+            sections.push(
+              fallbackRecs
+                .map((r) => `• ${r.subjectCode} — ${r.title} (${r.credits} TC, ${r.schedule})`)
+                .join('\n'),
+            );
+          }
+          detailText = sections.join('\n\n');
         }
 
         return {

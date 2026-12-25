@@ -497,4 +497,109 @@ describe('LearnFlow AI v2 — RAG Tutor, LangGraph Multi-Agent & Instructor Copi
       if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
     }
   });
+
+  it('Academic Advisor recommend_cn8_study_plan: vẫn gợi ý đầy đủ lộ trình kể cả các môn chưa đủ điều kiện tiên quyết (LOCKED) và không cộng dồn môn kỳ cũ ARCHIVED', async () => {
+    const mockDb = {
+      client: {
+        enrollment: {
+          findMany: vi.fn().mockResolvedValue([
+            // 8 môn cũ ARCHIVED kỳ trước tổng 28 TC (không được tính vào trần 24 TC kỳ hiện tại)
+            {
+              course: {
+                credits: 28,
+                status: 'ARCHIVED',
+                dayOfWeek: null,
+                startPeriod: null,
+                endPeriod: null,
+                semester: { isCurrent: false },
+              },
+            },
+            // 1 môn đang học kỳ này (3 TC)
+            {
+              course: {
+                credits: 3,
+                status: 'PUBLISHED',
+                dayOfWeek: 2,
+                startPeriod: 1,
+                endPeriod: 3,
+                semester: { isCurrent: true },
+              },
+            },
+          ]),
+        },
+        course: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 'open-ml',
+              courseCode: 'INT3405_1',
+              dayOfWeek: 5,
+              startPeriod: 7,
+              endPeriod: 9,
+              status: 'PUBLISHED',
+            },
+          ]),
+        },
+      },
+    };
+
+    const mockCurriculum = {
+      getCurriculumTree: vi.fn().mockResolvedValue({
+        courses: [
+          {
+            id: 'n1',
+            subjectCode: 'INT2213',
+            title: 'Mạng máy tính',
+            credits: 4,
+            recommendedSemester: 4,
+            knowledgeBlock: 'CORE_MAJOR',
+            isMandatory: true,
+            prerequisiteCodes: ['INT2212'],
+            missingPrerequisites: [],
+            status: 'AVAILABLE',
+            openCourseId: null,
+            openCourseCode: null,
+          },
+          {
+            id: 'n2',
+            subjectCode: 'INT3405',
+            title: 'Học máy (Machine Learning)',
+            credits: 3,
+            recommendedSemester: 6,
+            knowledgeBlock: 'CORE_MAJOR',
+            isMandatory: true,
+            prerequisiteCodes: ['INT3401', 'MAT1101'],
+            missingPrerequisites: [{ subjectCode: 'INT3401', title: 'Trí tuệ nhân tạo' }],
+            status: 'LOCKED',
+            openCourseId: 'open-ml',
+            openCourseCode: 'INT3405_1',
+          },
+        ],
+      }),
+    };
+
+    const executor = new AiToolsExecutor(
+      mockDb as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      mockCurriculum as never,
+      {} as never,
+    );
+
+    const res = await executor.execute('recommend_cn8_study_plan', { targetCredits: 15 }, studentUser);
+    expect(res.ok).toBe(true);
+    expect(res.data.currentCredits).toBe(3);
+    expect(res.data.remainingCreditCap).toBe(21);
+    const eligibleNow = res.data.eligibleNow as Array<{ subjectCode: string }>;
+    const upcomingLocked = res.data.upcomingLocked as Array<{
+      subjectCode: string;
+      eligible: boolean;
+      missingPrerequisites: string[];
+    }>;
+    expect(eligibleNow.map((c) => c.subjectCode)).toContain('INT2213');
+    expect(upcomingLocked).toHaveLength(1);
+    expect(upcomingLocked[0]?.subjectCode).toBe('INT3405');
+    expect(upcomingLocked[0]?.eligible).toBe(false);
+    expect(upcomingLocked[0]?.missingPrerequisites[0]).toContain('INT3401');
+  });
 });
