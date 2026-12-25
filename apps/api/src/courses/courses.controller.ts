@@ -64,12 +64,28 @@ export class CoursesController {
   async catalog(
     @Query('q') q?: string,
     @Res({ passthrough: true }) response?: Response,
+    @Req() request?: Request,
   ): Promise<CourseSummary[]> {
     if (q !== undefined && (typeof q !== 'string' || q.length > 100))
       throw new UnprocessableEntityException('Từ khóa không hợp lệ.');
 
+    // Giảng viên chỉ được xem các lớp học phần do chính mình phụ trách
+    let instructorFilterId: string | null = null;
+    if (request?.headers?.cookie) {
+      try {
+        const sess = await this.auth.authenticate(sessionToken(request.headers.cookie));
+        if (sess.user.role === 'INSTRUCTOR') {
+          instructorFilterId = sess.user.id;
+        }
+      } catch {
+        // Guest hoặc token hết hạn -> xem danh mục công khai bình thường
+      }
+    }
+
     const normalizedQuery = q?.trim().toLowerCase() ?? '';
-    const cacheKey = `cache:courses:catalog:${normalizedQuery || '_all_'}`;
+    const cacheKey = instructorFilterId
+      ? `cache:courses:catalog:inst:${instructorFilterId}:${normalizedQuery || '_all_'}`
+      : `cache:courses:catalog:${normalizedQuery || '_all_'}`;
     const cached = await this.redis?.getJson<CourseSummary[]>(cacheKey);
     if (cached) {
       response?.setHeader('X-Cache', 'HIT');
@@ -80,6 +96,7 @@ export class CoursesController {
     const courses = await this.database.client.course.findMany({
       where: {
         status: 'PUBLISHED',
+        ...(instructorFilterId ? { ownerId: instructorFilterId } : {}),
         ...(q?.trim()
           ? {
               OR: [
@@ -171,8 +188,8 @@ export class CoursesController {
     @Body() body: unknown,
   ): Promise<CourseSummary> {
     const session = await this.auth.authenticate(sessionToken(request.headers.cookie));
-    if (session.user.role !== 'INSTRUCTOR' && session.user.role !== 'ADMIN')
-      throw new ForbiddenException('Chỉ quản trị viên hoặc giảng viên được tạo khóa học.');
+    if (session.user.role !== 'ADMIN')
+      throw new ForbiddenException('Chỉ Phòng Đào tạo (Admin) mới được tạo lớp học phần mới.');
     this.auth.assertCsrf(session.csrfHash, csrf);
     const parsed = createCourseSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException('Thông tin khóa học không hợp lệ.');
@@ -184,6 +201,17 @@ export class CoursesController {
           select: { id: true },
         });
         semesterId = currentSem?.id ?? null;
+      }
+      let ownerId = session.user.id;
+      if (parsed.data.ownerId) {
+        const assignee = await this.database.client.user.findUnique({
+          where: { id: parsed.data.ownerId },
+          select: { id: true, role: true, status: true },
+        });
+        if (!assignee || assignee.status !== 'ACTIVE' || !['INSTRUCTOR', 'ADMIN'].includes(assignee.role)) {
+          throw new UnprocessableEntityException('Giảng viên phụ trách được phân công không hợp lệ.');
+        }
+        ownerId = assignee.id;
       }
       const course = await this.database.client.course.create({
         data: {
@@ -198,7 +226,7 @@ export class CoursesController {
           endPeriod: parsed.data.endPeriod ?? null,
           room: parsed.data.room ?? null,
           semesterId,
-          ownerId: session.user.id,
+          ownerId,
         },
         include: {
           owner: { select: { fullName: true, email: true } },
@@ -419,11 +447,24 @@ export class CoursesController {
     @Res({ passthrough: true }) response?: Response,
   ): Promise<CourseDetailResponse> {
     if (!isUuid(courseId)) throw new NotFoundException('Không tìm thấy khóa học.');
+
+    let viewer: { id: string; role: string } | null = null;
+    if (request?.headers?.cookie) {
+      try {
+        const sess = await this.auth.authenticate(sessionToken(request.headers.cookie));
+        viewer = sess.user;
+      } catch {
+        // Guest
+      }
+    }
+
     const cacheKey = `cache:courses:detail:${courseId}`;
-    const cached = await this.redis?.getJson<CourseDetailResponse>(cacheKey);
-    if (cached) {
-      response?.setHeader('X-Cache', 'HIT');
-      return cached;
+    if (viewer?.role !== 'INSTRUCTOR') {
+      const cached = await this.redis?.getJson<CourseDetailResponse>(cacheKey);
+      if (cached) {
+        response?.setHeader('X-Cache', 'HIT');
+        return cached;
+      }
     }
 
     const course = await this.database.client.course.findUnique({
@@ -453,8 +494,11 @@ export class CoursesController {
       },
     });
     if (!course) throw new NotFoundException('Không tìm thấy khóa học.');
+    if (viewer?.role === 'INSTRUCTOR' && course.ownerId !== viewer.id) {
+      throw new ForbiddenException('Giảng viên chỉ được xem và quản lý lớp học phần do mình phụ trách.');
+    }
     if (course.status !== 'PUBLISHED') {
-      const user = await this.auth.authenticate(sessionToken(request.headers.cookie));
+      const user = viewer ? { user: viewer } : await this.auth.authenticate(sessionToken(request.headers.cookie));
       const allowed =
         user.user.role === 'ADMIN' ||
         (user.user.role === 'INSTRUCTOR' && user.user.id === course.ownerId);

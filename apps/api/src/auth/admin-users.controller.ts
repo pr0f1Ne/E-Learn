@@ -1,14 +1,16 @@
 import {
   Body,
   Controller,
+  Get,
   Headers,
   Inject,
   Param,
   Patch,
+  Query,
   Req,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { adminUpdateUserSchema } from '@learnflow/contracts';
+import { adminUpdateUserSchema, userRoleSchema } from '@learnflow/contracts';
 import type { AuthUser } from '@learnflow/contracts';
 import type { Request } from 'express';
 import { DatabaseService } from '../database/database.service.js';
@@ -22,6 +24,33 @@ export class AdminUsersController {
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(PolicyService) private readonly policy: PolicyService,
   ) {}
+
+  @Get()
+  async list(
+    @Req() request: Request,
+    @Query('role') role?: string,
+  ): Promise<Array<AuthUser & { fullName: string; studentCode: string | null }>> {
+    const session = await this.auth.authenticate(sessionToken(request.headers.cookie));
+    this.policy.assertAdmin(session.user);
+    const parsedRole = role ? userRoleSchema.safeParse(role) : null;
+    if (parsedRole && !parsedRole.success) {
+      throw new UnprocessableEntityException('Vai trò lọc không hợp lệ.');
+    }
+    const users = await this.database.client.user.findMany({
+      ...(parsedRole?.success ? { where: { role: parsedRole.data, status: 'ACTIVE' } } : {}),
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+        fullName: true,
+        studentCode: true,
+      },
+      orderBy: [{ fullName: 'asc' }, { email: 'asc' }],
+      take: 100,
+    });
+    return users;
+  }
 
   @Patch(':userId')
   async update(

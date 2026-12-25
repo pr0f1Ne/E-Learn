@@ -16,7 +16,9 @@ import type {
   StudentTranscriptResponse,
 } from '@learnflow/contracts';
 import { QuizPlayer } from './QuizPlayer';
+import { QuizEditor } from './QuizEditor';
 import { AssignmentPlayer } from './AssignmentPlayer';
+import { AssignmentEditor } from './AssignmentEditor';
 import { CourseGradebook } from './CourseGradebook';
 import { GiftConverterTool } from './GiftConverterTool';
 import { RollCallAttendance } from './RollCallAttendance';
@@ -81,6 +83,19 @@ export function LearningPlayer({
     id: string;
     title: string;
   } | null>(null);
+  const [editingQuizLesson, setEditingQuizLesson] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [editingAssignmentLesson, setEditingAssignmentLesson] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [newQuizTitle, setNewQuizTitle] = useState('');
+  const [newAssignmentTitle, setNewAssignmentTitle] = useState('');
+  const [selectedTargetModuleId, setSelectedTargetModuleId] = useState('');
+  const [creatingAssessment, setCreatingAssessment] = useState(false);
+  const [assessmentNotice, setAssessmentNotice] = useState('');
 
   // Form tương tác (Reply thông báo, Đăng thông báo, Thảo luận)
   const [openReplyAnnId, setOpenReplyAnnId] = useState<string | null>(null);
@@ -114,6 +129,67 @@ export function LearningPlayer({
       }
     } finally {
       setSummarizingDiscId(null);
+    }
+  }
+
+  async function handleQuickCreateAssessment(
+    event: FormEvent<HTMLFormElement>,
+    kind: 'QUIZ' | 'ASSIGNMENT',
+  ) {
+    event.preventDefault();
+    const rawTitle = kind === 'QUIZ' ? newQuizTitle.trim() : newAssignmentTitle.trim();
+    if (!rawTitle || creatingAssessment) return;
+    setCreatingAssessment(true);
+    setAssessmentNotice('');
+    try {
+      let targetModuleId = selectedTargetModuleId || workspace?.modules[0]?.id || '';
+      if (!targetModuleId) {
+        const modRes = await fetch(`/api/v1/courses/${courseId}/modules`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
+          body: JSON.stringify({ title: 'Nội dung đánh giá & Bài tập' }),
+        });
+        if (!modRes.ok) {
+          const err = (await modRes.json()) as ApiError;
+          throw new Error(err.message || 'Không thể khởi tạo chương cho bài đánh giá.');
+        }
+        const createdMod = (await modRes.json()) as { id: string };
+        targetModuleId = createdMod.id;
+      }
+
+      const lessonRes = await fetch(
+        `/api/v1/courses/${courseId}/modules/${targetModuleId}/lessons`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
+          body: JSON.stringify({ title: rawTitle, type: kind, required: true }),
+        },
+      );
+      if (!lessonRes.ok) {
+        const err = (await lessonRes.json()) as ApiError;
+        throw new Error(err.message || 'Không thể tạo bài đánh giá mới.');
+      }
+      const createdLesson = (await lessonRes.json()) as { id: string; title: string };
+      if (kind === 'QUIZ') {
+        setNewQuizTitle('');
+        setEditingQuizLesson({ id: createdLesson.id, title: createdLesson.title });
+        setAssessmentNotice(
+          `Đã tạo bài Quiz "${createdLesson.title}". Hãy soạn câu hỏi bên dưới và lưu để sinh viên vào làm bài!`,
+        );
+      } else {
+        setNewAssignmentTitle('');
+        setEditingAssignmentLesson({ id: createdLesson.id, title: createdLesson.title });
+        setAssessmentNotice(
+          `Đã tạo bài tập "${createdLesson.title}". Hãy nhập đề bài và hạn nộp bên dưới để giao cho sinh viên!`,
+        );
+      }
+      await loadWorkspace();
+    } catch (caught) {
+      setAssessmentNotice(caught instanceof Error ? caught.message : 'Có lỗi xảy ra khi tạo bài.');
+    } finally {
+      setCreatingAssessment(false);
     }
   }
 
@@ -947,6 +1023,45 @@ export function LearningPlayer({
           ) : activeTab === 'assignments' ? (
             <div className="uet-section-panel">
               <h2 className="uet-home-heading">Assignments</h2>
+              {isStaff && (
+                <form
+                  onSubmit={(e) => void handleQuickCreateAssessment(e, 'ASSIGNMENT')}
+                  className="uet-inline-form"
+                  style={{ marginBottom: '16px' }}
+                >
+                  <strong>+ Tạo bài tập Assignment mới cho sinh viên</strong>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {workspace && workspace.modules.length > 0 && (
+                      <select
+                        value={selectedTargetModuleId || workspace.modules[0]!.id}
+                        onChange={(e) => setSelectedTargetModuleId(e.target.value)}
+                        style={{ minWidth: '180px' }}
+                      >
+                        {workspace.modules.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <input
+                      value={newAssignmentTitle}
+                      onChange={(e) => setNewAssignmentTitle(e.target.value)}
+                      placeholder="VD: Bài tập lớn tuần 5 - Thiết kế REST API…"
+                      style={{ flex: 1, minWidth: '220px' }}
+                      required
+                    />
+                    <button
+                      type="submit"
+                      className="primary-button"
+                      disabled={creatingAssessment}
+                    >
+                      {creatingAssessment ? 'Đang tạo…' : '+ Tạo Assignment'}
+                    </button>
+                  </div>
+                  {assessmentNotice && <p role="status">{assessmentNotice}</p>}
+                </form>
+              )}
               {allLessons.filter((l) => l.type === 'ASSIGNMENT').length === 0 ? (
                 <p className="portal-empty-box">Chưa có bài tập tự luận nào được giao trong lớp.</p>
               ) : (
@@ -964,15 +1079,82 @@ export function LearningPlayer({
                           >
                             {l.title}
                           </button>
+                          {isStaff && (
+                            <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+                              <button
+                                type="button"
+                                className="uet-collapse-btn"
+                                style={{ fontSize: '12px', padding: '4px 10px' }}
+                                onClick={() =>
+                                  setEditingAssignmentLesson((prev) =>
+                                    prev?.id === l.id ? null : { id: l.id, title: l.title },
+                                  )
+                                }
+                              >
+                                {editingAssignmentLesson?.id === l.id
+                                  ? 'Ẩn cấu hình'
+                                  : '⚙️ Cấu hình đề & Chấm bài'}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ))}
                   </div>
+                </div>
+              )}
+              {isStaff && editingAssignmentLesson && (
+                <div style={{ marginTop: '16px' }}>
+                  <AssignmentEditor
+                    lessonId={editingAssignmentLesson.id}
+                    lessonTitle={editingAssignmentLesson.title}
+                    session={session}
+                    onClose={() => setEditingAssignmentLesson(null)}
+                  />
                 </div>
               )}
             </div>
           ) : activeTab === 'quizzes' ? (
             <div className="uet-section-panel">
               <h2 className="uet-home-heading">Quizzes</h2>
+              {isStaff && (
+                <form
+                  onSubmit={(e) => void handleQuickCreateAssessment(e, 'QUIZ')}
+                  className="uet-inline-form"
+                  style={{ marginBottom: '16px' }}
+                >
+                  <strong>+ Tạo bài thi trắc nghiệm Quiz mới cho sinh viên</strong>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {workspace && workspace.modules.length > 0 && (
+                      <select
+                        value={selectedTargetModuleId || workspace.modules[0]!.id}
+                        onChange={(e) => setSelectedTargetModuleId(e.target.value)}
+                        style={{ minWidth: '180px' }}
+                      >
+                        {workspace.modules.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <input
+                      value={newQuizTitle}
+                      onChange={(e) => setNewQuizTitle(e.target.value)}
+                      placeholder="VD: Kiểm tra nhanh Chương 2 - Bảo mật Web…"
+                      style={{ flex: 1, minWidth: '220px' }}
+                      required
+                    />
+                    <button
+                      type="submit"
+                      className="primary-button"
+                      disabled={creatingAssessment}
+                    >
+                      {creatingAssessment ? 'Đang tạo…' : '+ Tạo Quiz'}
+                    </button>
+                  </div>
+                  {assessmentNotice && <p role="status">{assessmentNotice}</p>}
+                </form>
+              )}
               {allLessons.filter((l) => l.type === 'QUIZ').length === 0 ? (
                 <p className="portal-empty-box">Chưa có bài kiểm tra trắc nghiệm nào trong lớp.</p>
               ) : (
@@ -990,28 +1172,54 @@ export function LearningPlayer({
                           >
                             {l.title}
                           </button>
-                          <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                             {isStaff && (
-                              <button
-                                type="button"
-                                className="uet-collapse-btn"
-                                style={{ fontSize: '12px', padding: '4px 10px' }}
-                                onClick={() =>
-                                  setManagingQuizLesson((prev) =>
-                                    prev?.id === l.id ? null : { id: l.id, title: l.title },
-                                  )
-                                }
-                              >
-                                {managingQuizLesson?.id === l.id
-                                  ? 'Ẩn quản lý lượt thi'
-                                  : '🔄 Quản lý & Reset lượt thi'}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="uet-collapse-btn"
+                                  style={{ fontSize: '12px', padding: '4px 10px' }}
+                                  onClick={() =>
+                                    setEditingQuizLesson((prev) =>
+                                      prev?.id === l.id ? null : { id: l.id, title: l.title },
+                                    )
+                                  }
+                                >
+                                  {editingQuizLesson?.id === l.id
+                                    ? 'Ẩn soạn đề'
+                                    : '✏️ Soạn câu hỏi Quiz'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="uet-collapse-btn"
+                                  style={{ fontSize: '12px', padding: '4px 10px' }}
+                                  onClick={() =>
+                                    setManagingQuizLesson((prev) =>
+                                      prev?.id === l.id ? null : { id: l.id, title: l.title },
+                                    )
+                                  }
+                                >
+                                  {managingQuizLesson?.id === l.id
+                                    ? 'Ẩn quản lý lượt thi'
+                                    : '🔄 Quản lý & Reset lượt thi'}
+                                </button>
+                              </>
                             )}
                             <span className="role-chip">Phòng thi 1 chiều · Giám sát</span>
                           </div>
                         </div>
                       ))}
                   </div>
+                </div>
+              )}
+              {isStaff && editingQuizLesson && (
+                <div style={{ marginTop: '16px' }}>
+                  <QuizEditor
+                    lessonId={editingQuizLesson.id}
+                    lessonTitle={editingQuizLesson.title}
+                    session={session}
+                    onClose={() => setEditingQuizLesson(null)}
+                  />
                 </div>
               )}
               {isStaff && managingQuizLesson && (

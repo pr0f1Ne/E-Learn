@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from '../auth/auth.service.js';
@@ -15,6 +15,7 @@ describe('I2 course draft and catalog integration', () => {
   let db: DatabaseService;
   let auth: AuthService;
   let controller: CoursesController;
+  let admin: Awaited<ReturnType<AuthService['register']>>;
   let instructor: Awaited<ReturnType<AuthService['register']>>;
   let student: Awaited<ReturnType<AuthService['register']>>;
   let other: Awaited<ReturnType<AuthService['register']>>;
@@ -26,12 +27,17 @@ describe('I2 course draft and catalog integration', () => {
     db = new DatabaseService();
     auth = new AuthService(db);
     controller = new CoursesController(auth, db, new MediaService(db));
+    admin = await auth.register(`admin-${runId}@example.test`, 'Integration-Password-2026');
     instructor = await auth.register(
       `instructor-${runId}@example.test`,
       'Integration-Password-2026',
     );
     student = await auth.register(`student-${runId}@example.test`, 'Integration-Password-2026');
     other = await auth.register(`other-${runId}@example.test`, 'Integration-Password-2026');
+    await db.client.user.update({
+      where: { id: admin.body.user.id },
+      data: { role: 'ADMIN' },
+    });
     await db.client.user.updateMany({
       where: { id: { in: [instructor.body.user.id, other.body.user.id] } },
       data: { role: 'INSTRUCTOR' },
@@ -40,9 +46,12 @@ describe('I2 course draft and catalog integration', () => {
 
   afterAll(async () => {
     if (!db) return;
-    const ids = [instructor?.body.user.id, student?.body.user.id, other?.body.user.id].filter(
-      (id): id is string => Boolean(id),
-    );
+    const ids = [
+      admin?.body.user.id,
+      instructor?.body.user.id,
+      student?.body.user.id,
+      other?.body.user.id,
+    ].filter((id): id is string => Boolean(id));
     const courses = await db.client.course.findMany({
       where: { slug: { in: [slug, concurrentSlug] } },
       select: { id: true },
@@ -58,19 +67,23 @@ describe('I2 course draft and catalog integration', () => {
     await db.onModuleDestroy();
   });
 
-  it('restricts creation by role and CSRF, keeps drafts out of public catalog and other owners', async () => {
-    const payload = { title: 'Integration course', slug, description: 'Test' };
+  it('restricts creation to Admin, scopes Instructor to own courses, and keeps drafts private', async () => {
+    const payload = {
+      title: 'Integration course',
+      slug,
+      description: 'Test',
+      ownerId: instructor.body.user.id,
+    };
     await expect(
       controller.create(request(student.token), student.body.csrfToken, payload),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
-      controller.create(request(instructor.token), undefined, payload),
+      controller.create(request(instructor.token), instructor.body.csrfToken, payload),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    const created = await controller.create(
-      request(instructor.token),
-      instructor.body.csrfToken,
-      payload,
-    );
+    await expect(
+      controller.create(request(admin.token), undefined, payload),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const created = await controller.create(request(admin.token), admin.body.csrfToken, payload);
     expect(created.status).toBe('DRAFT');
     expect(
       (await controller.catalog('Integration course')).some((course) => course.id === created.id),
@@ -107,13 +120,22 @@ describe('I2 course draft and catalog integration', () => {
     expect(
       (await controller.catalog('Integration course')).some((course) => course.id === created.id),
     ).toBe(true);
+    expect(
+      (await controller.catalog('Integration course', undefined, request(other.token))).some(
+        (course) => course.id === created.id,
+      ),
+    ).toBe(false);
+    await expect(
+      controller.detail(created.id, request(other.token)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('T02–T03 freezes structure after enrollment and creates one enrollment under concurrency', async () => {
-    const course = await controller.create(request(instructor.token), instructor.body.csrfToken, {
+  it('T02–T03 creates one enrollment under concurrency and blocks cross-owner modifications', async () => {
+    const course = await controller.create(request(admin.token), admin.body.csrfToken, {
       title: 'Concurrent enrollment course',
       slug: concurrentSlug,
       description: 'Published test course',
+      ownerId: instructor.body.user.id,
     });
     const module = await controller.addModule(
       course.id,
@@ -144,11 +166,14 @@ describe('I2 course draft and catalog integration', () => {
         where: { userId: student.body.user.id, courseId: course.id },
       }),
     ).toBe(1);
-    await expect(
-      controller.addModule(course.id, request(instructor.token), instructor.body.csrfToken, {
-        title: 'Blocked',
-      }),
-    ).rejects.toBeInstanceOf(ConflictException);
+    const addedAssessment = await controller.addLesson(
+      course.id,
+      module.id,
+      request(instructor.token),
+      instructor.body.csrfToken,
+      { title: 'Quiz bổ sung giữa kỳ', type: 'QUIZ', required: false },
+    );
+    expect(addedAssessment.type).toBe('QUIZ');
     await expect(
       controller.addModule(course.id, request(other.token), other.body.csrfToken, {
         title: 'Cross-owner',

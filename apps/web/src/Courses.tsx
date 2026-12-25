@@ -40,7 +40,8 @@ export function Courses({
   onBack: () => void;
   onOpenCourse?: (courseId: string) => void;
 }) {
-  const isStaff = session?.user.role === 'INSTRUCTOR' || session?.user.role === 'ADMIN';
+  const isAdmin = session?.user.role === 'ADMIN';
+  const isStaff = session?.user.role === 'INSTRUCTOR' || isAdmin;
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
   const [semesters, setSemesters] = useState<SemesterView[]>([]);
@@ -58,6 +59,10 @@ export function Courses({
   const [endPeriod, setEndPeriod] = useState('3');
   const [room, setRoom] = useState('302-G2');
   const [semesterId, setSemesterId] = useState('');
+  const [instructors, setInstructors] = useState<
+    Array<{ id: string; fullName: string; email: string; studentCode: string | null }>
+  >([]);
+  const [ownerId, setOwnerId] = useState('');
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -68,11 +73,14 @@ export function Courses({
       const url = isStaff
         ? '/api/v1/courses/mine'
         : `/api/v1/courses?q=${encodeURIComponent(term)}`;
-      const [response, semRes, enrollRes] = await Promise.all([
+      const [response, semRes, enrollRes, instRes] = await Promise.all([
         fetch(url, { credentials: 'include' }),
         fetch('/api/v1/semesters', { credentials: 'include' }),
         session?.user.role === 'STUDENT'
           ? fetch('/api/v1/courses/enrollments/mine', { credentials: 'include' })
+          : Promise.resolve(null),
+        isAdmin
+          ? fetch('/api/v1/admin/users?role=INSTRUCTOR', { credentials: 'include' })
           : Promise.resolve(null),
       ]);
       if (!response.ok) throw new Error('Không thể tải danh sách khóa học.');
@@ -80,6 +88,18 @@ export function Courses({
       if (enrollRes && enrollRes.ok) {
         const myEnrollments = (await enrollRes.json()) as EnrollmentSummary[];
         setEnrolledIds(new Set(myEnrollments.map((item) => item.courseId)));
+      }
+      if (instRes && instRes.ok) {
+        const instList = (await instRes.json()) as Array<{
+          id: string;
+          fullName: string;
+          email: string;
+          studentCode: string | null;
+        }>;
+        setInstructors(instList);
+        if (instList[0] && !ownerId) {
+          setOwnerId(instList[0].id);
+        }
       }
       if (semRes.ok) {
         const semList = (await semRes.json()) as SemesterView[];
@@ -94,7 +114,7 @@ export function Courses({
     } finally {
       setLoading(false);
     }
-  }, [isStaff, session?.user.role, term, semesterId]);
+  }, [isAdmin, isStaff, ownerId, session?.user.role, term, semesterId]);
 
   useEffect(() => {
     void load();
@@ -122,6 +142,7 @@ export function Courses({
           endPeriod: endPeriod ? Number(endPeriod) : null,
           room: room.trim() || null,
           semesterId: semesterId || null,
+          ...(ownerId ? { ownerId } : {}),
         }),
       });
       if (!response.ok) {
@@ -197,7 +218,7 @@ export function Courses({
           ← Quay lại
         </button>
       </div>
-      {isStaff ? (
+      {isAdmin ? (
         <form className="course-form" onSubmit={(event) => void create(event)}>
           <h2>Tạo bản nháp khóa học / Lớp học phần</h2>
           <div className="portal-form-row">
@@ -300,22 +321,40 @@ export function Courses({
             </div>
           </div>
 
-          {semesters.length > 0 && (
-            <div>
-              <label htmlFor="course-semester">Học kỳ áp dụng</label>
-              <select
-                id="course-semester"
-                value={semesterId}
-                onChange={(event) => setSemesterId(event.target.value)}
-              >
-                {semesters.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div className="portal-form-row">
+            {semesters.length > 0 && (
+              <div>
+                <label htmlFor="course-semester">Học kỳ áp dụng</label>
+                <select
+                  id="course-semester"
+                  value={semesterId}
+                  onChange={(event) => setSemesterId(event.target.value)}
+                >
+                  {semesters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {instructors.length > 0 && (
+              <div>
+                <label htmlFor="course-owner">Giảng viên phụ trách</label>
+                <select
+                  id="course-owner"
+                  value={ownerId}
+                  onChange={(event) => setOwnerId(event.target.value)}
+                >
+                  {instructors.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.fullName || inst.email} ({inst.studentCode || 'GV'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
 
           <label htmlFor="course-description">Mô tả đề cương học phần</label>
           <textarea
@@ -330,6 +369,13 @@ export function Courses({
           </button>
           <small>Lớp học phần mới là bản nháp và chưa hiển thị công khai trên cổng đăng ký.</small>
         </form>
+      ) : isStaff ? (
+        <div className="portal-empty-box" style={{ marginBottom: '16px' }}>
+          <strong>Phân quyền Giảng viên:</strong> Bạn chỉ có thể xem và quản lý các lớp học phần
+          do Phòng Đào tạo phân công phụ trách. Bấm <strong>Xem chi tiết</strong> ở từng lớp bên
+          dưới để tạo <strong>Quiz</strong>, <strong>Assignment</strong>, điểm danh và chấm điểm cho
+          sinh viên.
+        </div>
       ) : (
         <form
           className="course-search"

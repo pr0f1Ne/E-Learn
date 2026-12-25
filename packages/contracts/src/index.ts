@@ -76,6 +76,7 @@ export const createCourseSchema = z
     endPeriod: z.number().int().min(1).max(12).optional().nullable(),
     room: z.string().trim().max(60).optional().nullable(),
     semesterId: z.string().uuid().optional().nullable(),
+    ownerId: z.string().uuid().optional().nullable(),
   })
   .strict()
   .superRefine((value, context) => {
